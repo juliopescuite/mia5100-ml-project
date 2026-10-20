@@ -40,10 +40,19 @@ datasets/
   forest_fuel_scanfi/          SCANFI_*_2025_v2_*.tif (+ .tif.ovr) fuel / forest rasters
   processed/                   static_fuel_grid.parquet            created by `build-static`
 modeling/
-  wildfire_lgbm.py            sample pipeline: build-static / train / predict
+  wildfire_lgbm.py            command-line entry point: build-static / train / predict
+  common.py                   paths, constants, shared helpers
+  data_preparation.py         dataset loading/cleaning, fuel grid, training-table sampling
+  features.py                 weather, FWI, fuel, fire-history and calendar features
+  training.py                 model fit and evaluation
+  prediction.py               per-cell probabilities around a point
 models/                       trained model (created by `train`)
 predictions/                  per-cell prediction CSVs (created by `predict`)
 sample_colabs/                course notebooks (ensembles, trees, imbalanced data)
+webapp/
+  server.py                   local map UI for `predict` (python -m webapp.server)
+  api.py                      loads the model once, returns predictions as JSON
+  static/index.html           Leaflet map page served by server.py
 ```
 
 ---
@@ -349,6 +358,18 @@ and stores them in `models/wildfire_lgbm.joblib` (`metrics`, `train_metrics`). E
 Per-cell results (lat, lon, distance, `p_fire` and the main drivers) are saved to
 `predictions/fire_risk_<date>_<lat>_<lon>_<radius>km.csv`. `P(at least one new fire)` is
 `1 − Π(1 − p_cell)`, which assumes cells are independent.
+
+### Interactive map
+
+```bash
+python -m webapp.server        # then open http://127.0.0.1:8000
+```
+
+Click a point in Canada, set the radius and date, and the page shows `P(at least one new
+fire)`, the per-cell probabilities as a heat map and the highest-risk cells. It runs the
+same `modeling.prediction.predict_area` function as the `predict` command, with the model, NFDB history and
+fuel grid loaded once at start-up. It uses only the Python standard library; the map tiles
+(OpenStreetMap) and Leaflet are loaded from the internet.
 
 ---
 

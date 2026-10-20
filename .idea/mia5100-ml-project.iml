@@ -7,7 +7,7 @@
       <excludeFolder url="file://$MODULE_DIR$/models" />
       <excludeFolder url="file://$MODULE_DIR$/predictions" />
     </content>
-    <orderEntry type="jdk" jdkName="C:\projects\mia5100-ml-project\.venv" jdkType="Python SDK" />
+    <orderEntry type="jdk" jdkName="~/projects/mia5100-ml-project/.venv" jdkType="Python SDK" />
     <orderEntry type="sourceFolder" forTests="false" />
   </component>
 </module>
