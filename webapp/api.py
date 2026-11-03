@@ -1,3 +1,10 @@
+# University of Ottawa
+# MIA5100 - Foundations and Applications of Machine Learning
+# Guilherme Soares Jardim
+# Gustavo De Faro Orlando
+# Julio Cesar Pescuite Goncalves Batista
+# Kulbir Singh
+# Suyash Sinha
 """Web API logic: loads the model once and turns predictions into JSON-ready dicts.
 
 Kept free of HTTP code so it can be reused by another server or tested directly.
@@ -7,73 +14,119 @@ import json
 import threading
 
 import joblib
+import numpy as np
 import pandas as pd
 
-from modeling.common import ERA5_DIR, MODEL_PATH, SEASON_MONTHS
-from modeling.data_preparation import load_fires, load_static
-from modeling.prediction import predict_area, prob_any_fire
+from modeling.config import CANADA_BOUNDS, FIRE_SEASON_MONTHS, FIRST_TRAINING_YEAR, MODEL_PATH
+from modeling.geo_utils import haversine_km, prob_at_least_one
+from modeling.step1_data_preparation import cwfis, era5land
+from modeling.step2_feature_engineering.snowpack import SNOW_COVER_MM
+from modeling.step4_model_prediction.predict import (USUAL_WEATHER_COLS, predict_day,
+                                                     predict_month, usual_weather)
 
+# per-cell values sent to the map: risk, the main drivers and the snow/fuel layers
 CELL_COLS = ["lat", "lon", "distance_km", "p_fire", "fwi", "temp_c", "rh_pct", "wind_kmh",
-             "precip_7d", "biomass", "hist_fires_50km"]
+             "precip_7d", "precip_month_mm", "snow_swe_mm", "snow_cover_pct", "biomass",
+             "forest_cover_pct", "black_spruce_pct", "observed_fires_per_year"]
 MAX_RADIUS_KM = 300
-CANADA_BOUNDS = {"lat": (41, 84), "lon": (-142, -52)}
+STATION_MARGIN_KM = 50      # also show stations just outside the circle (they feed the IDW)
+
+
+def to_records(df):
+    """DataFrame -> list of dicts with NaN as null (json.dumps would emit invalid NaN)."""
+    return json.loads(df.to_json(orient="records", double_precision=6))
+
+
+def finite_or_none(values):
+    """Replace NaN/inf in a flat dict of numbers by None (valid JSON null)."""
+    if values is None:
+        return None
+    return {k: (float(v) if v is not None and np.isfinite(v) else None) for k, v in values.items()}
 
 
 class WildfireAPI:
-    """Holds the model and reference data in memory and answers info/predict requests."""
+    """Holds the model in memory and answers info/predict requests."""
 
     def __init__(self, model_path=MODEL_PATH):
-        """Load the model bundle, NFDB fire history and SCANFI fuel grid.
-
-        Args:
-            model_path: trained joblib bundle from `wildfire_lgbm train`.
-        """
+        """Load the final model bundle (trained by `python -m modeling train`)."""
         self.bundle = joblib.load(model_path)
-        self.fires = load_fires()
-        self.static = load_static()
-        # xarray/netCDF reads are not guaranteed to be thread-safe
+        self.stations = cwfis.station_list()
+        # xarray/pandas caches are filled lazily; serialise requests that may fill them
         self._lock = threading.Lock()
 
-    @staticmethod
-    def info():
-        """Date range covered by the ERA5-Land files, fire-season months and radius limit."""
-        months = sorted(pd.Period(f"{p.stem[-7:-3]}-{p.stem[-2:]}", freq="M")
-                        for p in ERA5_DIR.glob("era5land_????_??.nc"))
-        first = months[0].start_time.date().isoformat() if months else None
-        last = months[-1].end_time.date().isoformat() if months else None
-        return {"first_date": first, "last_date": last,
-                "season_months": list(SEASON_MONTHS), "max_radius_km": MAX_RADIUS_KM}
+    def info(self):
+        """Data coverage shown in the page: weather dates, FWI end date and limits."""
+        # the record is continuous from FIRST_TRAINING_YEAR (an isolated 2020-01 file is ignored)
+        months = [p for p in era5land.available_months() if p.year >= FIRST_TRAINING_YEAR]
+        return {"first_date": months[0].start_time.date().isoformat() if months else None,
+                "last_date": months[-1].end_time.date().isoformat() if months else None,
+                "fwi_last_date": cwfis.last_observation_date().date().isoformat(),
+                "season_months": list(FIRE_SEASON_MONTHS), "max_radius_km": MAX_RADIUS_KM}
 
-    def predict(self, lat, lon, radius_km, date):
-        """Run a prediction and return query, summary, warnings and per-cell results.
+    def stations_near(self, lat, lon, radius_km, date=None):
+        """CWFIS weather stations within the circle (+ margin), with that day's FWI codes."""
+        st = self.stations
+        st = st.assign(distance_km=haversine_km(lat, lon, st.lat.to_numpy(), st.lon.to_numpy()))
+        st = st[st.distance_km <= radius_km + STATION_MARGIN_KM]
+        if date is not None:
+            obs = cwfis.load_observations([date])[["aes", "ffmc", "dmc", "dc", "fwi"]]
+            st = st.merge(obs, on="aes", how="left")
+            st = st[st.last_date >= date - pd.Timedelta(days=365)]   # active stations only
+        else:
+            st = st[st.last_date >= cwfis.last_observation_date() - pd.Timedelta(days=365)]
+        st = st.assign(first_date=st.first_date.dt.strftime("%Y-%m-%d"),
+                       last_date=st.last_date.dt.strftime("%Y-%m-%d"))
+        return to_records(st.drop(columns="distance_km").round(3))
 
-        Args:
-            lat, lon: centre point in degrees; must be inside Canada.
-            radius_km: search radius, 0 < radius_km <= MAX_RADIUS_KM.
-            date: day to predict, "YYYY-MM-DD".
+    def predict(self, lat, lon, radius_km, date=None, month=None):
+        """Forecast for one day (`date`) or a typical calendar month (`month` 1-12).
+
+        Returns query, summary, warnings, usual weather (and the day's actual weather),
+        per-cell results and nearby stations.
 
         Raises:
             ValueError: invalid input or no data for the point/date.
         """
         lat, lon, radius_km = float(lat), float(lon), float(radius_km)
-        date = pd.Timestamp(date).normalize()
         (lat_min, lat_max), (lon_min, lon_max) = CANADA_BOUNDS["lat"], CANADA_BOUNDS["lon"]
         if not (lat_min <= lat <= lat_max and lon_min <= lon <= lon_max):
             raise ValueError("Pick a point inside Canada")
         if not 0 < radius_km <= MAX_RADIUS_KM:
             raise ValueError(f"Radius must be between 0 and {MAX_RADIUS_KM} km")
+        if (date is None) == (month is None):
+            raise ValueError("Give either a date or a month")
 
         warnings = []
         with self._lock:
-            rows = predict_area(lat, lon, radius_km, date, self.bundle, self.fires,
-                                self.static, warn=warnings.append)
+            if date is not None:
+                date = pd.Timestamp(date).normalize()
+                month = date.month
+                rows = predict_day(lat, lon, radius_km, date, self.bundle, warn=warnings.append)
+                actual = {c: float(rows[c].mean()) for c in USUAL_WEATHER_COLS}
+                actual["snow_cover_pct"] = float(100 * (rows.snow_swe_mm > SNOW_COVER_MM).mean())
+            else:
+                month = int(month)
+                if not 1 <= month <= 12:
+                    raise ValueError("Month must be between 1 and 12")
+                rows = predict_month(lat, lon, radius_km, month, warn=warnings.append)
+                actual = None
+            usual = usual_weather(lat, lon, radius_km, month)
+            stations = self.stations_near(lat, lon, radius_km, date)
+
+        p = rows.p_fire.dropna()
         cells = rows[[c for c in CELL_COLS if c in rows]].astype(float).round(6)
         return {
-            "query": {"lat": lat, "lon": lon, "radius_km": radius_km,
-                      "date": f"{date:%Y-%m-%d}"},
-            "summary": {"n_cells": len(rows), "p_any": prob_any_fire(rows.p_fire),
-                        "mean_p": float(rows.p_fire.mean()), "max_p": float(rows.p_fire.max())},
+            "query": {"lat": lat, "lon": lon, "radius_km": radius_km, "month": month,
+                      "date": None if date is None else f"{date:%Y-%m-%d}",
+                      "mode": "day" if date is not None else "month"},
+            "summary": {"n_cells": len(rows), "p_any": prob_at_least_one(p) if len(p) else None,
+                        "mean_p": float(p.mean()) if len(p) else None,
+                        "max_p": float(p.max()) if len(p) else None,
+                        "snow_cells": int((rows.snow_swe_mm > SNOW_COVER_MM).sum()),
+                        "mean_biomass": float(np.nanmean(rows.biomass))},
+            "usual_weather": finite_or_none(usual),
+            "actual_weather": finite_or_none(actual),
             "warnings": warnings,
-            # to_json turns NaN into null; json.dumps would emit invalid NaN
-            "cells": json.loads(cells.to_json(orient="records")),
+            "cells": to_records(cells),
+            "stations": stations,
         }

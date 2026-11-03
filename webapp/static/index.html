@@ -1,4 +1,13 @@
 <!doctype html>
+<!--
+University of Ottawa
+MIA5100 - Foundations and Applications of Machine Learning
+Guilherme Soares Jardim
+Gustavo De Faro Orlando
+Julio Cesar Pescuite Goncalves Batista
+Kulbir Singh
+Suyash Sinha
+-->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -10,18 +19,20 @@
   :root {
     --bg: #f7f6f3; --panel: #ffffff; --text: #1f2328; --muted: #5f6670;
     --border: #e2e0db; --accent: #c2410c; --accent-text: #ffffff; --warn-bg: #fff4e5; --warn: #8a4b00;
+    --snow: #2b6cb0; --fuel: #2f6b2f; --station: #4a3aa8; --up: #b42318; --down: #1d5fa8;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #15171a; --panel: #1e2125; --text: #e8e6e3; --muted: #9aa0a6;
       --border: #33373d; --accent: #f97316; --accent-text: #15171a; --warn-bg: #3a2a12; --warn: #fbbf72;
+      --snow: #90cdf4; --fuel: #8fd18f; --station: #b3a6ff; --up: #ff8a80; --down: #82b1ff;
     }
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; }
   body { background: var(--bg); color: var(--text);
          font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
-         display: grid; grid-template-columns: 360px 1fr; }
+         display: grid; grid-template-columns: 380px 1fr; }
   #map { height: 100vh; }
   aside { height: 100vh; overflow-y: auto; padding: 20px; background: var(--panel);
           border-right: 1px solid var(--border); }
@@ -30,9 +41,13 @@
   label { display: block; font-weight: 600; margin: 12px 0 4px; }
   .row { display: flex; gap: 8px; }
   .row > div { flex: 1; }
-  input[type=number], input[type=date] { width: 100%; padding: 7px 8px; border: 1px solid var(--border);
+  input[type=number], input[type=date], select { width: 100%; padding: 7px 8px; border: 1px solid var(--border);
           border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
   input[type=range] { width: 100%; accent-color: var(--accent); }
+  .seg { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; margin-top: 4px; }
+  .seg label { flex: 1; margin: 0; text-align: center; padding: 7px; cursor: pointer; font-weight: 500; }
+  .seg input { display: none; }
+  .seg input:checked + span { color: var(--accent); font-weight: 700; }
   .check { display: flex; align-items: center; gap: 6px; font-weight: 400; color: var(--muted); }
   button { margin-top: 16px; width: 100%; padding: 10px; border: 0; border-radius: 6px;
            background: var(--accent); color: var(--accent-text); font: inherit; font-weight: 600; cursor: pointer; }
@@ -48,13 +63,19 @@
   .err { background: #fde8e8; color: #9b1c1c; padding: 8px 10px; border-radius: 6px; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
   th, td { padding: 4px 4px; text-align: right; border-bottom: 1px solid var(--border); }
+  th:first-child, td:first-child { text-align: left; }
   th { color: var(--muted); font-weight: 600; }
-  tr { cursor: pointer; }
-  tbody tr:hover { background: var(--bg); }
+  .up { color: var(--up); } .down { color: var(--down); }
+  #cells tr { cursor: pointer; }
+  #cells tbody tr:hover { background: var(--bg); }
   .legend { background: var(--panel); color: var(--text); padding: 8px 10px; border-radius: 6px;
             box-shadow: 0 1px 4px rgba(0,0,0,.25); font-size: 12px; }
   .legend .bar { width: 180px; height: 10px; border-radius: 3px; margin: 4px 0 2px; }
   .legend .ticks { display: flex; justify-content: space-between; color: var(--muted); }
+  .legend .key { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+  .icon { font-size: 18px; line-height: 22px; text-align: center; filter: drop-shadow(0 0 2px #fff); }
+  .gauge { background: var(--panel); color: var(--snow); border: 2px solid var(--snow); border-radius: 12px;
+           padding: 2px 8px; font-size: 12px; font-weight: 700; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
   @media (max-width: 760px) {
     body { grid-template-columns: 1fr; grid-template-rows: 55vh auto; }
     #map { height: 55vh; grid-row: 1; }
@@ -65,18 +86,24 @@
 <body>
 <aside>
   <h1>Wildfire ignition forecast</h1>
-  <p class="sub">Click anywhere in Canada to estimate the chance that a new wildfire starts nearby on the chosen day.</p>
+  <p class="sub">Click anywhere in Canada to estimate the chance that a new large wildfire starts nearby, on a given day or in a typical month.</p>
 
   <div class="row">
-    <div><label for="lat">Latitude</label><input id="lat" type="number" step="0.01" value="55.0"></div>
-    <div><label for="lon">Longitude</label><input id="lon" type="number" step="0.01" value="-115.0"></div>
+    <div><label for="lat">Latitude</label><input id="lat" type="number" step="0.01" value="56.73"></div>
+    <div><label for="lon">Longitude</label><input id="lon" type="number" step="0.01" value="-111.38"></div>
   </div>
 
-  <label for="radius">Radius: <span id="radiusVal">50</span> km</label>
-  <input id="radius" type="range" min="10" max="300" step="5" value="50">
+  <label for="radius">Radius: <span id="radiusVal">75</span> km</label>
+  <input id="radius" type="range" min="10" max="300" step="5" value="75">
 
-  <label for="date">Date</label>
-  <input id="date" type="date" value="2025-07-15">
+  <label>Forecast for</label>
+  <div class="seg">
+    <label><input type="radio" name="mode" value="day" checked><span>A specific day</span></label>
+    <label><input type="radio" name="mode" value="month"><span>A typical month</span></label>
+  </div>
+
+  <div id="dayBox"><label for="date">Date</label><input id="date" type="date" value="2025-07-15"></div>
+  <div id="monthBox" hidden><label for="month">Month</label><select id="month"></select></div>
   <div class="hint" id="dateHint"></div>
 
   <label class="check"><input id="auto" type="checkbox" checked> Predict as soon as I click the map</label>
@@ -89,7 +116,11 @@
 <script>
 const $ = id => document.getElementById(id);
 const CELL_HALF = 0.05;                 // ERA5-Land grid is 0.1 degree
-const LOG_MIN = -6, LOG_MAX = -3;       // colour scale: 1e-6 .. 1e-3 per cell
+const LOG_MIN = -6, LOG_MAX = -3;       // risk colour scale: 1e-6 .. 1e-3 per cell and day
+const SNOW_MM = 5;                      // SWE above this = snow on the ground
+const MONTHS = ["January","February","March","April","May","June","July","August",
+                "September","October","November","December"];
+MONTHS.forEach((m, i) => $("month").add(new Option(m, i + 1, false, i === 6)));
 
 const map = L.map("map", { minZoom: 3, maxBounds: [[35, -170], [86, -30]] })
   .fitBounds([[42, -141], [70, -52]]);
@@ -97,33 +128,61 @@ L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 12, attribution: "&copy; OpenStreetMap contributors"
 }).addTo(map);
 
-const marker = L.marker([55, -115]).addTo(map);
-const circle = L.circle([55, -115], { radius: 50000, color: "#c2410c", weight: 1.5, fill: false, dashArray: "4 4" }).addTo(map);
-const cellLayer = L.layerGroup().addTo(map);
+const marker = L.marker([56.73, -111.38]).addTo(map);
+const circle = L.circle([56.73, -111.38], { radius: 75000, color: "#c2410c", weight: 1.5, fill: false, dashArray: "4 4" }).addTo(map);
+// one Leaflet layer group per map layer, toggled from the layer control
+const layers = {
+  risk: L.layerGroup().addTo(map),
+  stations: L.layerGroup().addTo(map),
+  snow: L.layerGroup().addTo(map),
+  fuel: L.layerGroup(),
+};
+L.control.layers(null, {
+  "Fire risk (per cell)": layers.risk,
+  "Weather stations (CWFIS)": layers.stations,
+  "Snow cover (proxy)": layers.snow,
+  "Fuel / biomass (SCANFI)": layers.fuel,
+}, { collapsed: false, position: "topright" }).addTo(map);
 
-// yellow -> orange -> dark red
+// yellow -> orange -> dark red on a log10 scale
 const STOPS = [[255, 237, 160], [254, 178, 76], [240, 59, 32], [128, 0, 38]];
-function colour(p) {
+function riskColour(p) {
   const t = Math.min(1, Math.max(0, (Math.log10(Math.max(p, 1e-12)) - LOG_MIN) / (LOG_MAX - LOG_MIN)));
   const x = t * (STOPS.length - 1), i = Math.min(STOPS.length - 2, Math.floor(x)), f = x - i;
-  const c = STOPS[i].map((v, k) => Math.round(v + (STOPS[i + 1][k] - v) * f));
-  return `rgb(${c})`;
+  return `rgb(${STOPS[i].map((v, k) => Math.round(v + (STOPS[i + 1][k] - v) * f))})`;
 }
+// light -> dark green by biomass (t/ha), saturating at 150 t/ha
+function fuelColour(b) {
+  const t = Math.min(1, Math.max(0, b / 150));
+  return `rgb(${Math.round(220 - 180 * t)},${Math.round(235 - 120 * t)},${Math.round(200 - 170 * t)})`;
+}
+const emojiIcon = (ch, size = 22) => L.divIcon({ className: "icon", html: ch, iconSize: [size, size] });
+const STATION_ICON = L.divIcon({ className: "", iconSize: [18, 18], html:
+  `<svg width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="8" fill="#4a3aa8" stroke="#fff" stroke-width="1.5"/>
+   <path d="M9 13V7M6 7.5a4 4 0 0 1 6 0M4.5 5.5a6 6 0 0 1 9 0" stroke="#fff" stroke-width="1.4" fill="none" stroke-linecap="round"/></svg>` });
 
 const legend = L.control({ position: "bottomright" });
 legend.onAdd = () => {
   const d = L.DomUtil.create("div", "legend");
   const grad = STOPS.map(c => `rgb(${c})`).join(",");
-  d.innerHTML = `<b>Cell ignition probability</b><div class="bar" style="background:linear-gradient(90deg,${grad})"></div>
-    <div class="ticks"><span>≤ 1e-6</span><span>1e-5</span><span>1e-4</span><span>≥ 1e-3</span></div>`;
+  d.innerHTML = `<b>Cell ignition probability (per day)</b><div class="bar" style="background:linear-gradient(90deg,${grad})"></div>
+    <div class="ticks"><span>≤ 1e-6</span><span>1e-5</span><span>1e-4</span><span>≥ 1e-3</span></div>
+    <div class="key"><svg width="14" height="14"><circle cx="7" cy="7" r="6" fill="#4a3aa8"/></svg> CWFIS weather station</div>
+    <div class="key"><span style="width:14px;height:10px;border:1.5px dashed var(--snow)"></span> ❄ snow on the ground (proxy)</div>
+    <div class="key"><span style="width:14px;height:10px;background:${fuelColour(120)}"></span> 🌲 heavy fuel (biomass)</div>`;
   return d;
 };
 legend.addTo(map);
 
+const mode = () => document.querySelector("input[name=mode]:checked").value;
 function syncShapes() {
   const ll = [+$("lat").value, +$("lon").value];
   marker.setLatLng(ll);
   circle.setLatLng(ll).setRadius(+$("radius").value * 1000);
+}
+function syncMode() {
+  $("dayBox").hidden = mode() !== "day";
+  $("monthBox").hidden = mode() !== "month";
 }
 
 map.on("click", e => {
@@ -135,11 +194,13 @@ map.on("click", e => {
 $("radius").addEventListener("input", () => { $("radiusVal").textContent = $("radius").value; syncShapes(); });
 $("lat").addEventListener("change", syncShapes);
 $("lon").addEventListener("change", syncShapes);
+document.querySelectorAll("input[name=mode]").forEach(r => r.addEventListener("change", () => { syncMode(); predict(); }));
+$("month").addEventListener("change", predict);
 $("go").addEventListener("click", predict);
 
-const pct = p => p >= 0.01 ? (p * 100).toFixed(1) + "%" : (p * 100).toFixed(3) + "%";
-const sci = p => p.toExponential(1);
-const fmt = (v, d = 1) => v == null ? "–" : v.toFixed(d);
+const pct = p => p == null ? "–" : p >= 0.01 ? (p * 100).toFixed(1) + "%" : (p * 100).toFixed(3) + "%";
+const sci = p => p == null ? "–" : p.toExponential(1);
+const fmt = (v, d = 1) => v == null || Number.isNaN(v) ? "–" : v.toFixed(d);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 let controller;
@@ -147,8 +208,8 @@ async function predict() {
   syncShapes();
   controller?.abort();
   controller = new AbortController();
-  const q = new URLSearchParams({ lat: $("lat").value, lon: $("lon").value,
-                                  radius_km: $("radius").value, date: $("date").value });
+  const q = new URLSearchParams({ lat: $("lat").value, lon: $("lon").value, radius_km: $("radius").value });
+  if (mode() === "day") q.set("date", $("date").value); else q.set("month", $("month").value);
   $("go").disabled = true; $("go").textContent = "Predicting…";
   try {
     const res = await fetch("/api/predict?" + q, { signal: controller.signal });
@@ -157,47 +218,134 @@ async function predict() {
     render(data);
   } catch (e) {
     if (e.name === "AbortError") return;
-    cellLayer.clearLayers();
+    Object.values(layers).forEach(l => l.clearLayers());
     $("result").innerHTML = `<div class="err">${esc(e.message)}</div>`;
   } finally {
     $("go").disabled = false; $("go").textContent = "Predict";
   }
 }
 
-function render(d) {
-  cellLayer.clearLayers();
-  for (const c of d.cells) {
-    L.rectangle([[c.lat - CELL_HALF, c.lon - CELL_HALF], [c.lat + CELL_HALF, c.lon + CELL_HALF]],
-      { stroke: false, fillColor: colour(c.p_fire), fillOpacity: 0.7 })
-      .bindTooltip(`<b>${sci(c.p_fire)}</b> ignition probability<br>${c.lat.toFixed(2)}, ${c.lon.toFixed(2)}<br>
-        FWI ${fmt(c.fwi)} · ${fmt(c.temp_c)} °C · RH ${fmt(c.rh_pct, 0)}% · 7-day rain ${fmt(c.precip_7d)} mm`)
-      .addTo(cellLayer);
+const cellBounds = c => [[c.lat - CELL_HALF, c.lon - CELL_HALF], [c.lat + CELL_HALF, c.lon + CELL_HALF]];
+
+function drawRisk(cells, isDay) {
+  for (const c of cells) {
+    if (c.p_fire == null) continue;
+    const rain = isDay ? `7-day rain ${fmt(c.precip_7d)} mm` : `monthly rain ${fmt(c.precip_month_mm, 0)} mm`;
+    L.rectangle(cellBounds(c), { stroke: false, fillColor: riskColour(c.p_fire), fillOpacity: 0.7 })
+      .bindTooltip(`<b>${sci(c.p_fire)}</b> ignition probability per day<br>${c.lat.toFixed(2)}, ${c.lon.toFixed(2)}<br>
+        FWI ${fmt(c.fwi)} · ${fmt(c.temp_c)} °C · RH ${fmt(c.rh_pct, 0)}% · ${rain}<br>
+        biomass ${fmt(c.biomass, 0)} t/ha · forest ${fmt(c.forest_cover_pct, 0)}%`)
+      .addTo(layers.risk);
   }
+}
+
+function drawStations(stations) {
+  for (const s of stations) {
+    const obs = s.fwi == null ? "no report this day" : `FWI ${fmt(s.fwi)} · FFMC ${fmt(s.ffmc)} · DMC ${fmt(s.dmc)} · DC ${fmt(s.dc, 0)}`;
+    L.marker([s.lat, s.lon], { icon: STATION_ICON })
+      .bindTooltip(`<b>${esc(s.name)}</b> (CWFIS ${esc(s.aes)})<br>elevation ${s.elev} m · reports ${s.first_date} → ${s.last_date}<br>${obs}`)
+      .addTo(layers.stations);
+  }
+}
+
+// snow: outline every snow cell, plus one "snow gauge" badge at the centre of the snow area
+function drawSnow(cells, isDay) {
+  const snowy = cells.filter(c => isDay ? c.snow_swe_mm > SNOW_MM : c.snow_cover_pct > 50);
+  for (const c of snowy) {
+    L.rectangle(cellBounds(c), { color: "#2b6cb0", weight: 1, dashArray: "3 3", fillColor: "#ffffff", fillOpacity: 0.45 })
+      .bindTooltip(isDay ? `Snow on the ground (proxy): ${fmt(c.snow_swe_mm, 0)} mm water equivalent`
+                         : `Snow on the ground ${fmt(c.snow_cover_pct, 0)}% of days in a typical year`)
+      .addTo(layers.snow);
+  }
+  if (!snowy.length) return;
+  const lat = snowy.reduce((a, c) => a + c.lat, 0) / snowy.length, lon = snowy.reduce((a, c) => a + c.lon, 0) / snowy.length;
+  const share = 100 * snowy.length / cells.length;
+  const swe = snowy.reduce((a, c) => a + (c.snow_swe_mm || 0), 0) / snowy.length;
+  L.marker([lat, lon], { icon: L.divIcon({ className: "", iconSize: null,
+      html: `<div class="gauge">❄ ${share.toFixed(0)}% · ${swe.toFixed(0)} mm</div>` }) })
+    .bindTooltip(`Snow covers ${share.toFixed(0)}% of the cells; mean snow water equivalent ${swe.toFixed(0)} mm. Snow-covered cells rarely ignite.`)
+    .addTo(layers.snow);
+}
+
+// fuel: shade every cell by biomass, and put a tree icon on the heaviest-fuel cells
+function drawFuel(cells) {
+  for (const c of cells) {
+    if (c.biomass == null) continue;
+    L.rectangle(cellBounds(c), { stroke: false, fillColor: fuelColour(c.biomass), fillOpacity: 0.65 })
+      .bindTooltip(`Biomass ${fmt(c.biomass, 0)} t/ha · forest cover ${fmt(c.forest_cover_pct, 0)}% · black spruce ${fmt(c.black_spruce_pct, 0)}%`)
+      .addTo(layers.fuel);
+  }
+  const heavy = cells.filter(c => c.biomass >= 80).sort((a, b) => b.biomass - a.biomass).slice(0, 8);
+  for (const c of heavy) {
+    L.marker([c.lat, c.lon], { icon: emojiIcon("🌲") })
+      .bindTooltip(`Heavy fuel: ${fmt(c.biomass, 0)} t/ha above-ground biomass, ${fmt(c.forest_cover_pct, 0)}% forest cover`)
+      .addTo(layers.fuel);
+  }
+}
+
+// "This day" vs "usual for the month" table; differences coloured warmer/drier = red
+function weatherTable(d) {
+  const u = d.usual_weather, a = d.actual_weather, month = MONTHS[d.query.month - 1];
+  if (!u) return "";
+  const rows = [["Temperature (noon)", "temp_c", 1, "°C", +1], ["Relative humidity", "rh_pct", 0, "%", -1],
+                ["Wind", "wind_kmh", 0, "km/h", +1], ["Rain per day", "precip_mm", 1, "mm", -1],
+                ["Fire Weather Index", "fwi", 1, "", +1], ["Snow cover", "snow_cover_pct", 0, "% cells", -1]];
+  const body = rows.map(([name, k, dp, unit, risky]) => {
+    const diff = a && a[k] != null && u[k] != null ? a[k] - u[k] : null;
+    const cls = diff == null || Math.abs(diff) < 10 ** -dp ? "" : (diff * risky > 0 ? "up" : "down");
+    return `<tr><td>${name}</td>${a ? `<td>${fmt(a[k], dp)}</td>` : ""}<td>${fmt(u[k], dp)}</td>
+      ${a ? `<td class="${cls}">${diff == null ? "–" : (diff > 0 ? "+" : "") + diff.toFixed(dp)}</td>` : ""}<td>${unit}</td></tr>`;
+  }).join("");
+  const head = a ? `<th></th><th>This day</th><th>Usual ${month.slice(0, 3)}</th><th>Diff</th><th></th>`
+                 : `<th></th><th>Usual ${month}</th><th></th>`;
+  return `<label style="margin-top:16px">${a ? "Weather vs. usual conditions" : "Usual weather"} (area mean)</label>
+    <table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>
+    <div class="hint">Usual = ${month} average of 2021–2025 (ERA5-Land, CWFIS). About ${fmt(u.fires_per_year, 1)} large fires start in this area in ${month} in an average year; typical ${month} rain ${fmt(u.precip_month_mm, 0)} mm.${a ? " Red = riskier than usual." : ""}</div>`;
+}
+
+function render(d) {
+  Object.values(layers).forEach(l => l.clearLayers());
+  const isDay = d.query.mode === "day";
+  drawRisk(d.cells, isDay);
+  drawStations(d.stations);
+  drawSnow(d.cells, isDay);
+  drawFuel(d.cells);
+
   const s = d.summary, q = d.query;
-  const rows = d.cells.slice(0, 10).map(c => `<tr data-lat="${c.lat}" data-lon="${c.lon}">
-      <td>${c.lat.toFixed(2)}</td><td>${c.lon.toFixed(2)}</td><td>${fmt(c.distance_km, 0)}</td>
-      <td>${sci(c.p_fire)}</td><td>${fmt(c.fwi)}</td><td>${fmt(c.temp_c)}</td><td>${fmt(c.rh_pct, 0)}</td></tr>`).join("");
+  const when = isDay ? `on ${q.date}` : `on a typical ${MONTHS[q.month - 1]} day`;
+  const ranked = d.cells.filter(c => c.p_fire != null).slice(0, 10);
+  const rows = ranked.map(c => `<tr data-lat="${c.lat}" data-lon="${c.lon}">
+      <td>${c.lat.toFixed(2)}, ${c.lon.toFixed(2)}</td><td>${fmt(c.distance_km, 0)}</td>
+      <td>${sci(c.p_fire)}</td><td>${fmt(c.fwi)}</td><td>${fmt(c.temp_c)}</td><td>${fmt(c.biomass, 0)}</td></tr>`).join("");
   $("result").innerHTML = `
-    <div class="sub" style="margin:0">Chance of at least one new fire within ${q.radius_km} km on ${q.date}</div>
+    <div class="sub" style="margin:0">Chance of at least one new large fire within ${q.radius_km} km ${when}</div>
     <div class="big">${pct(s.p_any)}</div>
-    ${d.warnings.map(w => `<div class="warn">${esc(w.replace(/^warning:\s*/, ""))}</div>`).join("")}
+    ${d.warnings.map(w => `<div class="warn">${esc(w)}</div>`).join("")}
     <div class="stats">
       <div class="stat"><b>${s.n_cells}</b><span>grid cells</span></div>
+      <div class="stat"><b>${d.stations.length}</b><span>stations</span></div>
+      <div class="stat"><b>${s.snow_cells}</b><span>snow cells</span></div>
       <div class="stat"><b>${sci(s.mean_p)}</b><span>mean / cell</span></div>
       <div class="stat"><b>${sci(s.max_p)}</b><span>max / cell</span></div>
+      <div class="stat"><b>${fmt(s.mean_biomass, 0)}</b><span>t/ha biomass</span></div>
     </div>
-    <label style="margin-top:16px">Highest-risk cells</label>
-    <table><thead><tr><th>lat</th><th>lon</th><th>km</th><th>p</th><th>FWI</th><th>°C</th><th>RH</th></tr></thead>
-    <tbody>${rows}</tbody></table>`;
-  $("result").querySelectorAll("tbody tr").forEach(tr =>
+    ${weatherTable(d)}
+    ${ranked.length ? `<label style="margin-top:16px">Highest-risk cells</label>
+    <table id="cells"><thead><tr><th>cell</th><th>km</th><th>p</th><th>FWI</th><th>°C</th><th>t/ha</th></tr></thead>
+    <tbody>${rows}</tbody></table>` : ""}`;
+  $("result").querySelectorAll("#cells tbody tr").forEach(tr =>
     tr.addEventListener("click", () => map.setView([+tr.dataset.lat, +tr.dataset.lon], 10)));
 }
 
 fetch("/api/info").then(r => r.json()).then(info => {
   if (!info.first_date) { $("dateHint").textContent = "No ERA5-Land files found."; return; }
   $("date").min = info.first_date; $("date").max = info.last_date;
-  $("dateHint").textContent = `Weather data available ${info.first_date} to ${info.last_date}. The model was trained on Apr–Oct.`;
+  $("radius").max = info.max_radius_km;
+  const season = info.season_months.map(m => MONTHS[m - 1].slice(0, 3));
+  $("dateHint").textContent = `Weather ${info.first_date} to ${info.last_date}; station FWI until ${info.fwi_last_date}. ` +
+    `Trained on ${season[0]}–${season[season.length - 1]}.`;
 });
+syncMode();
 syncShapes();
 </script>
 </body>

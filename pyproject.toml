@@ -1,0 +1,52 @@
+# University of Ottawa
+# MIA5100 - Foundations and Applications of Machine Learning
+# Guilherme Soares Jardim
+# Gustavo De Faro Orlando
+# Julio Cesar Pescuite Goncalves Batista
+# Kulbir Singh
+# Suyash Sinha
+
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mia5100-wildfire"
+version = "2.0.0"
+description = "Daily wildfire-ignition probability for Canada on a ~10 km grid with LightGBM"
+readme = "README.md"
+requires-python = ">=3.12"
+authors = [
+    { name = "Guilherme Soares Jardim" },
+    { name = "Gustavo De Faro Orlando" },
+    { name = "Julio Cesar Pescuite Goncalves Batista" },
+    { name = "Kulbir Singh" },
+    { name = "Suyash Sinha" },
+]
+dependencies = [
+    "numpy>=2.2",
+    "pandas>=2.2",
+    "pyarrow>=18",          # fast CSV reader
+    "xarray>=2024.10",
+    "scikit-learn>=1.5",
+    "lightgbm>=4.6",
+    "joblib>=1.4",
+]
+
+[project.optional-dependencies]
+# only needed to (re)build the CSV files from the raw downloads
+convert = [
+    "netCDF4>=1.7",         # ERA5-Land NetCDF
+    "rasterio>=1.4",        # SCANFI GeoTIFF
+    "cdsapi>=0.7.2",        # Copernicus Climate Data Store downloads
+]
+
+[project.scripts]
+wildfire = "modeling.__main__:main"
+wildfire-webapp = "webapp.server:main"
+
+[tool.setuptools.packages.find]
+include = ["modeling*", "webapp*"]
+
+[tool.setuptools.package-data]
+webapp = ["static/*"]
