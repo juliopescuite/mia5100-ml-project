@@ -1,10 +1,16 @@
-# University of Ottawa
-# MIA5100 - Foundations and Applications of Machine Learning
-# Guilherme Soares Jardim
-# Gustavo De Faro Orlando
-# Julio Cesar Pescuite Goncalves Batista
-# Kulbir Singh
-# Suyash Sinha
+# +============================================================+
+# |                    University of Ottawa                    |
+# | MIA5100 - Foundations and Applications of Machine Learning |
+# +------------------------------------------------------------+
+# |                        Team Members                        |
+# +------------------------------------------------------------+
+# | Guilherme Soares Jardim                                    |
+# | Gustavo De Faro Orlando                                    |
+# | Julio Cesar Pescuite Goncalves Batista                     |
+# | Kulbir Singh                                               |
+# | Suyash Sinha                                               |
+# +============================================================+
+
 """Per-row features that do not come from the weather grid: interpolated FWI codes,
 SCANFI fuel, NFDB fire history and the cyclic day of year."""
 

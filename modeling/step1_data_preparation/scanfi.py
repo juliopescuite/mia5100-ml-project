@@ -1,10 +1,16 @@
-# University of Ottawa
-# MIA5100 - Foundations and Applications of Machine Learning
-# Guilherme Soares Jardim
-# Gustavo De Faro Orlando
-# Julio Cesar Pescuite Goncalves Batista
-# Kulbir Singh
-# Suyash Sinha
+# +============================================================+
+# |                    University of Ottawa                    |
+# | MIA5100 - Foundations and Applications of Machine Learning |
+# +------------------------------------------------------------+
+# |                        Team Members                        |
+# +------------------------------------------------------------+
+# | Guilherme Soares Jardim                                    |
+# | Gustavo De Faro Orlando                                    |
+# | Julio Cesar Pescuite Goncalves Batista                     |
+# | Kulbir Singh                                               |
+# | Suyash Sinha                                               |
+# +============================================================+
+
 """SCANFI forest-fuel rasters (30 m, Canada Lambert) aggregated onto the ERA5-Land grid.
 
 Output CSV, one row per 0.1 degree grid cell inside Canada:

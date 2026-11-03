@@ -1,10 +1,16 @@
-# University of Ottawa
-# MIA5100 - Foundations and Applications of Machine Learning
-# Guilherme Soares Jardim
-# Gustavo De Faro Orlando
-# Julio Cesar Pescuite Goncalves Batista
-# Kulbir Singh
-# Suyash Sinha
+# +============================================================+
+# |                    University of Ottawa                    |
+# | MIA5100 - Foundations and Applications of Machine Learning |
+# +------------------------------------------------------------+
+# |                        Team Members                        |
+# +------------------------------------------------------------+
+# | Guilherme Soares Jardim                                    |
+# | Gustavo De Faro Orlando                                    |
+# | Julio Cesar Pescuite Goncalves Batista                     |
+# | Kulbir Singh                                               |
+# | Suyash Sinha                                               |
+# +============================================================+
+
 """Web API logic: loads the model once and turns predictions into JSON-ready dicts.
 
 Kept free of HTTP code so it can be reused by another server or tested directly.

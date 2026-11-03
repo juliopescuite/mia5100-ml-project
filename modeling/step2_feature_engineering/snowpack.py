@@ -1,10 +1,16 @@
-# University of Ottawa
-# MIA5100 - Foundations and Applications of Machine Learning
-# Guilherme Soares Jardim
-# Gustavo De Faro Orlando
-# Julio Cesar Pescuite Goncalves Batista
-# Kulbir Singh
-# Suyash Sinha
+# +============================================================+
+# |                    University of Ottawa                    |
+# | MIA5100 - Foundations and Applications of Machine Learning |
+# +------------------------------------------------------------+
+# |                        Team Members                        |
+# +------------------------------------------------------------+
+# | Guilherme Soares Jardim                                    |
+# | Gustavo De Faro Orlando                                    |
+# | Julio Cesar Pescuite Goncalves Batista                     |
+# | Kulbir Singh                                               |
+# | Suyash Sinha                                               |
+# +============================================================+
+
 """Snow-on-the-ground proxy: a degree-day snowpack model driven by ERA5-Land noon
 temperature and daily precipitation (the downloaded ERA5-Land files have no snow variable).
 

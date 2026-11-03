@@ -1,10 +1,16 @@
-# University of Ottawa
-# MIA5100 - Foundations and Applications of Machine Learning
-# Guilherme Soares Jardim
-# Gustavo De Faro Orlando
-# Julio Cesar Pescuite Goncalves Batista
-# Kulbir Singh
-# Suyash Sinha
+# +============================================================+
+# |                    University of Ottawa                    |
+# | MIA5100 - Foundations and Applications of Machine Learning |
+# +------------------------------------------------------------+
+# |                        Team Members                        |
+# +------------------------------------------------------------+
+# | Guilherme Soares Jardim                                    |
+# | Gustavo De Faro Orlando                                    |
+# | Julio Cesar Pescuite Goncalves Batista                     |
+# | Kulbir Singh                                               |
+# | Suyash Sinha                                               |
+# +============================================================+
+
 """Run the day forecast for every evaluation area on several dates and compare it with
 the large fires that actually started there (a quick, readable sanity check)."""
 

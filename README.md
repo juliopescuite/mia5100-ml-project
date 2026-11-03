@@ -1,7 +1,22 @@
 # MIA5100 – Wildfire-ignition forecasting for Canada
 
-University of Ottawa · MIA5100 – Foundations and Applications of Machine Learning
-Guilherme Soares Jardim · Gustavo De Faro Orlando · Julio Cesar Pescuite Goncalves Batista · Kulbir Singh · Suyash Sinha
+```
++============================================================+
+|                    University of Ottawa                    |
+| MIA5100 - Foundations and Applications of Machine Learning |
++------------------------------------------------------------+
+|                        Team Members                        |
++------------------------------------------------------------+
+| Guilherme Soares Jardim                                    |
+| Gustavo De Faro Orlando                                    |
+| Julio Cesar Pescuite Goncalves Batista                     |
+| Kulbir Singh                                               |
+| Suyash Sinha                                               |
++============================================================+
+```
+
+> **Disclaimer:** this code was co-authored with [Claude Code](https://claude.com/claude-code)
+> (Anthropic's AI coding assistant). The team reviewed, tested and is responsible for all of it.
 
 **Goal:** for every ~10 km grid cell in Canada and every day of the fire season (April–October),
 estimate the probability that a **new large wildfire (≥ 200 ha) starts** in that cell. The
