@@ -223,5 +223,6 @@ __marimo__/
 /datasets/
 /models/
 /predictions/
-.idea
+.idea/
 *.iml
+/datasets.zip

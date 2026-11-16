@@ -1,9 +1,23 @@
 #!/usr/bin/env python3
+# +============================================================+
+# |                    University of Ottawa                    |
+# | MIA5100 - Foundations and Applications of Machine Learning |
+# +------------------------------------------------------------+
+# |                        Team Members                        |
+# +------------------------------------------------------------+
+# | Guilherme Soares Jardim                                    |
+# | Gustavo De Faro Orlando                                    |
+# | Julio Cesar Pescuite Goncalves Batista                     |
+# | Kulbir Singh                                               |
+# | Suyash Sinha                                               |
+# +============================================================+
+
 """
 Local web app: click a point on a map of Canada and see the wildfire-ignition forecast
-for the cells around it. HTTP layer only; the prediction logic lives in webapp/api.py.
+for the cells around it, for one day or for a typical month. HTTP layer only; the
+prediction logic lives in webapp/api.py.
 
-Usage (run from the project root, after training the model):
+Usage (run from the project root, after `python -m modeling train` and `score-grid`):
     python -m webapp.server            # then open http://127.0.0.1:8000
     python -m webapp.server --port 8080
 """
@@ -15,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from modeling.common import MODEL_PATH
+from modeling.config import MODEL_PATH
 from webapp.api import WildfireAPI
 
 INDEX_HTML = Path(__file__).with_name("static") / "index.html"
@@ -42,7 +56,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        """Route GET requests: / (page), /api/info, /api/predict?lat&lon&radius_km&date."""
+        """Route GET requests: / (page), /api/info and
+        /api/predict?lat&lon&radius_km&date=YYYY-MM-DD  or  ...&month=1-12."""
         url = urlparse(self.path)
         if url.path in ("/", "/index.html"):
             return self._send(200, INDEX_HTML.read_bytes(), "text/html; charset=utf-8")
@@ -52,7 +67,8 @@ class Handler(BaseHTTPRequestHandler):
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
             try:
                 return self._send(200, self.api.predict(q["lat"], q["lon"],
-                                                        q.get("radius_km", 25), q["date"]))
+                                                        q.get("radius_km", 25),
+                                                        date=q.get("date"), month=q.get("month")))
             except (KeyError, ValueError, FileNotFoundError) as e:
                 msg = f"Missing parameter {e}" if isinstance(e, KeyError) else str(e)
                 return self._send(400, {"error": msg})

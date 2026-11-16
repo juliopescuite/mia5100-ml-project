@@ -2,7 +2,7 @@
 <project version="4">
   <component name="ProjectModuleManager">
     <modules>
-      <module fileurl="file://$PROJECT_DIR$/.idea/mia5100-ml-project.iml" filepath="$PROJECT_DIR$/.idea/mia5100-ml-project.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/mia5100-wildfire.iml" filepath="$PROJECT_DIR$/.idea/mia5100-wildfire.iml" />
     </modules>
   </component>
 </project>
