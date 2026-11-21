@@ -91,7 +91,7 @@
 <body>
 <aside>
   <h1>Wildfire ignition forecast</h1>
-  <p class="sub">Click anywhere in Canada to estimate the chance that a new large wildfire starts nearby, on a given day or in a typical month.</p>
+  <p class="sub">Click a location in Canada to see the estimated chance of a large wildfire starting nearby.</p>
 
   <div class="row">
     <div><label for="lat">Latitude</label><input id="lat" type="number" step="0.01" value="56.73"></div>
@@ -170,7 +170,7 @@ const legend = L.control({ position: "bottomright" });
 legend.onAdd = () => {
   const d = L.DomUtil.create("div", "legend");
   const grad = STOPS.map(c => `rgb(${c})`).join(",");
-  d.innerHTML = `<b>Cell ignition probability (per day)</b><div class="bar" style="background:linear-gradient(90deg,${grad})"></div>
+  d.innerHTML = `<b id="riskLegendTitle">Cell ignition probability</b><div class="bar" style="background:linear-gradient(90deg,${grad})"></div>
     <div class="ticks"><span>≤ 1e-6</span><span>1e-5</span><span>1e-4</span><span>≥ 1e-3</span></div>
     <div class="key"><svg width="14" height="14"><circle cx="7" cy="7" r="6" fill="#4a3aa8"/></svg> CWFIS weather station</div>
     <div class="key"><span style="width:14px;height:10px;border:1.5px dashed var(--snow)"></span> ❄ snow on the ground (proxy)</div>
@@ -232,12 +232,12 @@ async function predict() {
 
 const cellBounds = c => [[c.lat - CELL_HALF, c.lon - CELL_HALF], [c.lat + CELL_HALF, c.lon + CELL_HALF]];
 
-function drawRisk(cells, isDay) {
+function drawRisk(cells, isDay, riskPeriod) {
   for (const c of cells) {
     if (c.p_fire == null) continue;
     const rain = isDay ? `7-day rain ${fmt(c.precip_7d)} mm` : `monthly rain ${fmt(c.precip_month_mm, 0)} mm`;
     L.rectangle(cellBounds(c), { stroke: false, fillColor: riskColour(c.p_fire), fillOpacity: 0.7 })
-      .bindTooltip(`<b>${sci(c.p_fire)}</b> ignition probability per day<br>${c.lat.toFixed(2)}, ${c.lon.toFixed(2)}<br>
+      .bindTooltip(`<b>${sci(c.p_fire)}</b> ignition probability (${riskPeriod})<br>${c.lat.toFixed(2)}, ${c.lon.toFixed(2)}<br>
         FWI ${fmt(c.fwi)} · ${fmt(c.temp_c)} °C · RH ${fmt(c.rh_pct, 0)}% · ${rain}<br>
         biomass ${fmt(c.biomass, 0)} t/ha · forest ${fmt(c.forest_cover_pct, 0)}%`)
       .addTo(layers.risk);
@@ -311,13 +311,16 @@ function weatherTable(d) {
 function render(d) {
   Object.values(layers).forEach(l => l.clearLayers());
   const isDay = d.query.mode === "day";
-  drawRisk(d.cells, isDay);
+  const riskPeriod = d.query.forecast_days ? `next ${d.query.forecast_days} days` : "per day";
+  $("riskLegendTitle").textContent = `Cell ignition probability (${riskPeriod})`;
+  drawRisk(d.cells, isDay, riskPeriod);
   drawStations(d.stations);
   drawSnow(d.cells, isDay);
   drawFuel(d.cells);
 
   const s = d.summary, q = d.query;
-  const when = isDay ? `on ${q.date}` : `on a typical ${MONTHS[q.month - 1]} day`;
+  const when = q.forecast_days ? `in the ${q.forecast_days} days after ${q.date}`
+    : isDay ? `on ${q.date}` : `on a typical ${MONTHS[q.month - 1]} day`;
   const ranked = d.cells.filter(c => c.p_fire != null).slice(0, 10);
   const rows = ranked.map(c => `<tr data-lat="${c.lat}" data-lon="${c.lon}">
       <td>${c.lat.toFixed(2)}, ${c.lon.toFixed(2)}</td><td>${fmt(c.distance_km, 0)}</td>

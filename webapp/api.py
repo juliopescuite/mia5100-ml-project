@@ -124,7 +124,8 @@ class WildfireAPI:
         return {
             "query": {"lat": lat, "lon": lon, "radius_km": radius_km, "month": month,
                       "date": None if date is None else f"{date:%Y-%m-%d}",
-                      "mode": "day" if date is not None else "month"},
+                      "mode": "day" if date is not None else "month",
+                      "forecast_days": self.bundle.get("forecast_days", 0) if date is not None else 0},
             "summary": {"n_cells": len(rows), "p_any": prob_at_least_one(p) if len(p) else None,
                         "mean_p": float(p.mean()) if len(p) else None,
                         "max_p": float(p.max()) if len(p) else None,

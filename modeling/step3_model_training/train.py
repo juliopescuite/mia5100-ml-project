@@ -32,9 +32,10 @@ import numpy as np
 import pandas as pd
 
 from modeling.config import (EXTENDED_FEATURES, FEATURES, HOLDOUT_MODEL_PATH, MODEL_PATH, PREVIOUS_MODEL_PATH,
-                             REPORT_DIR)
+                             NEXT_7_DAYS_MODEL_PATH, REPORT_DIR)
 from modeling.geo_utils import population_probability
-from modeling.step2_feature_engineering.training_table import (TRAINING_TABLE_CSV,
+from modeling.step2_feature_engineering.training_table import (FORECAST_DAYS, FUTURE_TARGET,
+                                                               FUTURE_TRAINING_TABLE_CSV, TRAINING_TABLE_CSV,
                                                                build_training_table,
                                                                load_training_table)
 from modeling.step3_model_training.metrics import bootstrap_ci, evaluate
@@ -82,7 +83,7 @@ def predict(model, rows, features):
     return model.predict_proba(rows[features])[:, 1]
 
 
-def leave_one_year_out(table, features, params, years, seeds=CV_SEEDS):
+def leave_one_year_out(table, features, params, years, seeds=CV_SEEDS, *, forward=False):
     """LOYO CV: for each year, train on the other years and score the held-out one.
 
     Each fold is repeated with several random seeds and averaged, because LightGBM's
@@ -90,8 +91,10 @@ def leave_one_year_out(table, features, params, years, seeds=CV_SEEDS):
     large as the differences between the configurations being compared.
     """
     folds = []
-    for year in years:
+    for year in years[1:] if forward else years:
         train, test = table[table.year.isin(years) & (table.year != year)], table[table.year == year]
+        if forward:
+            train = train[train.date + pd.Timedelta(days=FORECAST_DAYS) < test.date.min()]
         runs = [fit_lgbm(train, features, params, valid=test, seed=seed) for seed in seeds]
         folds.append({"year": int(year),
                       "best_iteration": int(np.median([m.best_iteration_ for m in runs])),
@@ -118,17 +121,19 @@ def score(model, rows, features, neg_rate, calibration):
                     neg_rate, rows.fwi)
 
 
-def select_configuration(table, years):
+def select_configuration(table, years, *, forward=False, seed=42):
     """Run the LOYO grid and return (results, best feature-set name, best param-set name)."""
     results = []
-    for fs_name, features in FEATURE_SETS.items():
+    feature_sets = {"selected_27": FEATURES} if forward else FEATURE_SETS
+    for fs_name, features in feature_sets.items():
         for ps_name, params in PARAM_SETS.items():
             t0 = time.perf_counter()
-            folds = leave_one_year_out(table, features, params, years)
+            folds = leave_one_year_out(table, features, params, years,
+                                       seeds=(seed,) if forward else CV_SEEDS, forward=forward)
             mean_pr = float(np.mean([f["pr_auc"] for f in folds]))
             results.append({"features": fs_name, "params": ps_name, "mean_pr_auc": mean_pr,
                             "folds": folds, "seconds": round(time.perf_counter() - t0, 1)})
-            print(f"  {fs_name:16s} {ps_name:12s} LOYO PR-AUC {mean_pr:.4f}  "
+            print(f"  {fs_name:16s} {ps_name:12s} mean CV PR-AUC {mean_pr:.4f}  "
                   f"({', '.join(f'{f['year']}: {f['pr_auc']:.3f}' for f in folds)})")
     best = max(results, key=lambda r: r["mean_pr_auc"])
     return results, best["features"], best["params"]
@@ -168,19 +173,27 @@ def save_bundle(path, model, features, neg_rate, calibration, trained_on, extra=
                  "calibration": calibration, "trained_on": trained_on, **(extra or {})}, path)
 
 
-def train(neg_rate=0.003, seed=42, rebuild_table=False):
+def train(neg_rate=0.003, seed=42, rebuild_table=False, *, next_7_days=False):
     """Run the whole training procedure described in the module docstring."""
-    if rebuild_table or not TRAINING_TABLE_CSV.exists():
+    table_path = FUTURE_TRAINING_TABLE_CSV if next_7_days else TRAINING_TABLE_CSV
+    model_path = NEXT_7_DAYS_MODEL_PATH if next_7_days else MODEL_PATH
+    holdout_path = (HOLDOUT_MODEL_PATH.with_stem(HOLDOUT_MODEL_PATH.stem + "_next_7_days")
+                    if next_7_days else HOLDOUT_MODEL_PATH)
+    if rebuild_table or not table_path.exists():
         print("Building the training table (all fire-season months) ...")
-        build_training_table(neg_rate=neg_rate, seed=seed)
-    table = load_training_table()
+        build_training_table(neg_rate=neg_rate, seed=seed, next_7_days=next_7_days)
+    elif next_7_days and neg_rate != 0.003:
+        raise ValueError("Use --rebuild-table to change the seven-day negative sampling rate.")
+    table = (pd.read_csv(table_path, parse_dates=["date"], engine="pyarrow").rename(columns={FUTURE_TARGET: "fire"})
+             if next_7_days else load_training_table())
     years = sorted(table.year.unique())
     cv_years = [y for y in years if y < HOLDOUT_YEAR]
     print(f"Training table: {len(table):,} rows, {int(table.fire.sum())} fire cell-days, "
           f"years {years}")
 
-    print("1. Model selection (leave-one-year-out on " + ", ".join(map(str, cv_years)) + ")")
-    grid, fs_name, ps_name = select_configuration(table, cv_years)
+    cv_method = "forward validation" if next_7_days else "leave-one-year-out"
+    print(f"1. Model selection ({cv_method} on {', '.join(map(str, cv_years))})")
+    grid, fs_name, ps_name = select_configuration(table, cv_years, forward=next_7_days, seed=seed)
     features, params = FEATURE_SETS[fs_name], PARAM_SETS[ps_name]
     best = next(r for r in grid if r["features"] == fs_name and r["params"] == ps_name)
     n_trees = int(np.median([f["best_iteration"] for f in best["folds"]]))
@@ -188,32 +201,37 @@ def train(neg_rate=0.003, seed=42, rebuild_table=False):
 
     print(f"2. Holdout test on {HOLDOUT_YEAR}")
     dev, test = table[table.year < HOLDOUT_YEAR], table[table.year == HOLDOUT_YEAR]
+    if next_7_days:
+        dev = dev[dev.date + pd.Timedelta(days=FORECAST_DAYS) < test.date.min()]
     calibration = sampling_calibration(neg_rate)
     holdout = fit_lgbm(dev, features, params, n_estimators=n_trees, seed=seed)
     holdout_report = {"train": score(holdout, dev, features, neg_rate, calibration),
                       "test": score(holdout, test, features, neg_rate, calibration),
-                      "test_pr_auc_ci95": bootstrap_ci(test.fire.to_numpy(),
-                                                       predict(holdout, test, features)),
                       "calibration": calibration}
-    save_bundle(HOLDOUT_MODEL_PATH, holdout, features, neg_rate, calibration,
-                [str(min(years)), str(HOLDOUT_YEAR - 1)])
+    if not next_7_days:
+        holdout_report["test_pr_auc_ci95"] = bootstrap_ci(test.fire.to_numpy(),
+                                                         predict(holdout, test, features))
+    target_metadata = {"target": FUTURE_TARGET, "forecast_days": FORECAST_DAYS} if next_7_days else {}
+    save_bundle(holdout_path, holdout, features, neg_rate, calibration,
+                [str(min(years)), str(HOLDOUT_YEAR - 1)], target_metadata)
     print(f"   test PR-AUC {holdout_report['test']['pr_auc']:.4f}, "
           f"ROC-AUC {holdout_report['test']['roc_auc']:.4f}")
 
-    print("3. Comparison with the previous model on 2025-07-24..08-31")
-    comparison = compare_with_previous(table, features, params, n_trees, neg_rate)
-    for name in ("previous", "new"):
-        v = comparison[name]["valid"]
-        print(f"   {name:8s} PR-AUC {v['pr_auc']:.4f}  ROC-AUC {v['roc_auc']:.4f}")
+    if not next_7_days:
+        print("3. Comparison with the previous model on 2025-07-24..08-31")
+        comparison = compare_with_previous(table, features, params, n_trees, neg_rate)
+        for name in ("previous", "new"):
+            v = comparison[name]["valid"]
+            print(f"   {name:8s} PR-AUC {v['pr_auc']:.4f}  ROC-AUC {v['roc_auc']:.4f}")
 
-    print("4. Final model on all years")
+    print(f"{3 if next_7_days else 4}. Final model on all years")
     final = fit_lgbm(table, features, params, n_estimators=n_trees, seed=seed)
     gain = pd.Series(final.booster_.feature_importance("gain"), index=features)
     importance = (gain / gain.sum()).sort_values(ascending=False).round(4)
-    save_bundle(MODEL_PATH, final, features, neg_rate, calibration,
+    save_bundle(model_path, final, features, neg_rate, calibration,
                 [str(min(years)), str(max(years))],
                 {"feature_set": fs_name, "param_set": ps_name, "n_trees": n_trees,
-                 "holdout": holdout_report})
+                 "holdout": holdout_report, **target_metadata})
     print("   top features:\n" + importance.head(10).to_string())
 
     report = {"table": {"rows": len(table), "fires": int(table.fire.sum()),
@@ -221,9 +239,14 @@ def train(neg_rate=0.003, seed=42, rebuild_table=False):
                         "neg_rate": neg_rate},
               "model_selection": grid, "selected": {"features": fs_name, "params": ps_name,
                                                     "n_trees": n_trees},
-              "holdout": holdout_report, "comparison": comparison, "feature_importance": importance.to_dict()}
+              "holdout": holdout_report, "feature_importance": importance.to_dict()}
+    if next_7_days:
+        report.update(target_metadata, validation=cv_method,
+                      holdout_dates=[test.date.min().date().isoformat(), test.date.max().date().isoformat()])
+    else:
+        report["comparison"] = comparison
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
-    out = REPORT_DIR / "training_report.json"
+    out = REPORT_DIR / ("training_report_next_7_days.json" if next_7_days else "training_report.json")
     out.write_text(json.dumps(report, indent=2, default=str))
-    print(f"Saved {MODEL_PATH.name}, {HOLDOUT_MODEL_PATH.name} and {out.name}")
+    print(f"Saved {model_path.name}, {holdout_path.name} and {out.name}")
     return report

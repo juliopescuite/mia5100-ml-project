@@ -1,0 +1,425 @@
+Wildfire project chat
+
+
+
+User
+
+help me run the code in this project. I have added the datasets.
+
+------------------------------------------------------------------------
+
+Assistant (update)
+
+I’ll check the project’s run instructions and dataset paths, then try running the code locally.
+
+------------------------------------------------------------------------
+
+Assistant (update)
+
+The datasets include the training table, snowpack states, and monthly climatology. I found the required packages in your existing Anaconda installation and started training from the supplied table.
+
+------------------------------------------------------------------------
+
+User
+
+I don't want you to run it for me now. Tell me what to do
+
+------------------------------------------------------------------------
+
+Assistant
+
+I stopped training during model selection. It had successfully loaded the supplied training table with 436,234 rows. Your existing Anaconda Python has all the required packages.
+
+From the project root, run:
+
+```bash
+/opt/anaconda3/bin/python -u -m modeling train
+```
+
+Training is finished when it prints `Saved wildfire_lgbm.joblib`. Then start the web app:
+
+```bash
+/opt/anaconda3/bin/python -m webapp.server
+```
+
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Press `Ctrl+C` in the terminal to stop the server.
+
+You can also run a single prediction from the terminal after training:
+
+```bash
+/opt/anaconda3/bin/python -m modeling predict \
+  --lat 56.7 --lon -111.4 --radius-km 75 --date 2025-07-15
+```
+
+Your datasets already include the converted CSVs, snowpack states, training table, and monthly climatology, so you can skip `convert`, `build-snowpack`, and `score-grid` for this setup.
+
+------------------------------------------------------------------------
+
+User
+
+This repo was prepared by someone else. I'm trying to understand the methodology so I can write a report. Let's start by the data preparation for each dataset. What relevant information does each dataset contain?
+
+------------------------------------------------------------------------
+
+Assistant (update)
+
+I’ll read the data preparation code and check the CSV headers so the summary reflects what each dataset contributes to the project.
+
+------------------------------------------------------------------------
+
+Assistant
+
+The project uses four source datasets to estimate the daily probability of a **recorded wildfire that ultimately reaches at least 200 hectares**. The National Fire Database supplies the outcome. The other three datasets describe weather, fire danger, and forest fuels.
+
+| Dataset | What it contains | How the project prepares and uses it |
+|---|---|---|
+| **National Fire Database (NFDB)** | One record per reported large fire. Relevant fields include the fire’s latitude and longitude, year, month and day, burned area in hectares, cause, and prescribed-burn flag. The supplied records cover 1970–2025. | The loader removes prescribed burns, drops records without coordinates or a year, filters to the project’s Canada bounding box, and deduplicates by coordinates and date. Fires with a valid date can supply positive labels for a grid cell and day. Earlier records from 1970–2020 supply a historical fire-frequency feature. Records with an unknown month or day can contribute to that feature if they fall within the historical period. [NFDB loader](/Users/gsjardim/Documents/UOttawa/MIA5100/Project/Julio_repo/mia5100-ml-project/modeling/step1_data_preparation/nfdb.py:27) |
+| **ERA5-Land** | Gridded weather reanalysis. Each prepared row represents one land grid cell and day and contains air temperature, relative humidity, wind speed, top-layer soil moisture, and daily precipitation. | The code converts NetCDF to monthly CSVs on a 0.1° grid. It takes temperature, humidity, wind, and soil moisture at **18:00 UTC**. It calculates humidity from temperature and dew point, and wind speed from the two wind components. It assigns the following day’s 00:00 UTC precipitation accumulation to the preceding day. This dataset provides the common grid and supports both same-day weather and antecedent dryness features. [ERA5-Land conversion](/Users/gsjardim/Documents/UOttawa/MIA5100/Project/Julio_repo/mia5100-ml-project/modeling/step1_data_preparation/era5land.py:131) |
+| **Canadian Wildland Fire Information System (CWFIS)** | Daily station records with dates, station identifiers, coordinates, elevation, and weather observations. The project uses seven Fire Weather Index system values. FFMC, DMC, and DC describe moisture in different fuel layers. ISI describes spread potential, BUI describes available fuel, and FWI and DSR summarize fire danger and severity. | The source Parquet was converted to CSV. The loader treats out-of-range codes as missing, drops station-days with any missing code, and deduplicates by date and coordinates. During feature engineering, nearby stations’ values are interpolated onto the model grid. [CWFIS loader](/Users/gsjardim/Documents/UOttawa/MIA5100/Project/Julio_repo/mia5100-ml-project/modeling/step1_data_preparation/cwfis.py:25) |
+| **Satellite-Based Canada Forest Inventory (SCANFI)** | Spatial information about forest fuels. The prepared grid contains above-ground biomass in tonnes per hectare, black spruce percentage, an estimated forest-cover percentage, and the number of biomass pixels contributing to each cell. | The project reprojects 480 m overviews of the source GeoTIFFs to latitude and longitude and aggregates them to the ERA5-Land grid. It averages biomass and black spruce values within each cell. It estimates forest cover as the share of valid biomass pixels with at least 10 tonnes per hectare. SCANFI coverage also defines the project’s Canadian land mask. [SCANFI aggregation](/Users/gsjardim/Documents/UOttawa/MIA5100/Project/Julio_repo/mia5100-ml-project/modeling/step1_data_preparation/scanfi.py:81) |
+
+The unit of analysis for your report is a **grid cell on a calendar day**. NFDB determines whether a qualifying fire started there, ERA5-Land supplies the grid and daily weather, CWFIS adds station-derived fire-danger estimates, and SCANFI describes the fuels in that cell. The files in `datasets/processed` are derived products of this workflow. [Repository methodology](/Users/gsjardim/Documents/UOttawa/MIA5100/Project/Julio_repo/mia5100-ml-project/README.md:70)
+
+------------------------------------------------------------------------
+
+User
+
+Can I continue this same session in a different terminal window?
+
+------------------------------------------------------------------------
+
+Assistant (update)
+
+I’ll use the openai-docs skill to check how to resume this conversation from another terminal.
+
+------------------------------------------------------------------------
+
+Assistant
+
+Yes. On the same Mac, open a new terminal window and run:
+
+```bash
+cd "/Users/gsjardim/Documents/UOttawa/MIA5100/Project/Julio_repo/mia5100-ml-project"
+codex resume
+```
+
+Select this conversation from the picker to continue with its history. If it’s the most recent conversation for this project, `codex resume --last` skips the picker. If the conversation is missing, try `codex resume --all` to show sessions across folders. [Codex CLI reference](https://learn.chatgpt.com/docs/developer-commands?surface=cli#codex-resume)
+
+------------------------------------------------------------------------
+
+User
+
+Does the code produce a combined dataset somewhere?
+
+------------------------------------------------------------------------
+
+Assistant (update)
+
+I’ll check where the training table is written and what goes into it.
+
+------------------------------------------------------------------------
+
+Assistant
+
+Yes. The combined dataset is [datasets/processed/training_table.csv](/Users/gsjardim/Documents/UOttawa/MIA5100/Project/Julio_repo/mia5100-ml-project/datasets/processed/training_table.csv), and it’s already present in your copy. It has **436,234 rows**, including **2,901 positive cell-days**, from the April–October fire seasons of 2021–2025.
+
+Each row represents one **0.1° grid cell on one day**, identified by `date`, `lat`, and `lon`. It combines:
+
+- **NFDB** → the `fire` label and historical fire frequency. `fire = 1` means at least one qualifying fire start was recorded in that cell on that day.
+- **ERA5-Land** → daily weather and derived features such as 7-day precipitation and 14-day dry-day counts.
+- **CWFIS** → station-derived Fire Weather Index values interpolated to the grid.
+- **SCANFI** → biomass, black spruce percentage, and estimated forest cover.
+
+For your report, describe it as a **training dataset with downsampled negatives**. The builder keeps every eligible positive cell-day and randomly samples about **0.3%** of cell-days with no recorded qualifying fire start. The resulting positive share therefore reflects the sampling design. [Training table code](/Users/gsjardim/Documents/UOttawa/MIA5100/Project/Julio_repo/mia5100-ml-project/modeling/step2_feature_engineering/training_table.py:55)
+
+------------------------------------------------------------------------
+
+User
+
+Please use simple terms to explain. Explain this better: "The builder keeps every eligible positive cell-day and randomly samples about 0.3% of cell-days with no recorded qualifying fire start. The resulting positive share therefore reflects the sampling design."
+
+------------------------------------------------------------------------
+
+Assistant
+
+A **cell-day** is one square on the map on one day. The code asks: **Did a wildfire that eventually reached at least 200 hectares start in this square on this day?**
+
+- If **yes**, the code keeps that row.
+- If **no such fire was recorded**, the code randomly keeps about **3 out of every 1,000** of those rows.
+
+The code does this because there are far more days and places without a recorded fire start. Keeping only a small share of those rows makes the training dataset easier to work with.
+
+This also means fire starts **look more common in the training dataset** than they were across the full map. About 0.67% of the rows in the training file are marked as fire starts. That percentage describes the rows the code kept. To estimate how often fires actually started, you’d need to count all the squares and days, including the ones left out.
+
+------------------------------------------------------------------------
+
+User
+
+why does it produce so few positive rows in the training dataset? What period is being covered?
+
+------------------------------------------------------------------------
+
+Assistant
+
+The training dataset covers **April 1 through October 31 each year from 2021 to 2025**. That’s five fire seasons.
+
+There are only **2,901 positive rows** because the project counts a specific event: a wildfire that **started on that day, in that grid cell, and eventually burned at least 200 hectares**.
+
+- Smaller fires are outside the scope of the dataset.
+- A fire needs a known start date and location that maps to a grid cell used by the model.
+- A fire that burns for several days counts only on its start day. If two qualifying fires start in the same cell on the same day, they count as one positive row.
+
+The code keeps **all** rows that meet those conditions. The 0.3% sampling applies only to rows with **no recorded qualifying fire start**.
+
+------------------------------------------------------------------------
+
+User
+
+What is the model actually trying to predict?
+
+------------------------------------------------------------------------
+
+Assistant
+
+The model predicts **the chance that at least one wildfire starts in a given grid cell on a given day and eventually burns 200 hectares or more**.
+
+For example, a prediction of **0.1%** means the model estimates a **1 in 1,000 chance** of that event in that cell on that day, given the weather, fire-danger conditions, forest fuels, and local fire history.
+
+The 200-hectare threshold defines which fires count. The model outputs a probability of a fire start that meets that threshold.
+
+------------------------------------------------------------------------
+
+User
+
+So, what is the target class used for prediction? The column name?
+
+------------------------------------------------------------------------
+
+Assistant
+
+The target column is **`fire`** in `training_table.csv`.
+
+- **`1`** means at least one wildfire that eventually burned 200 hectares or more was recorded as starting in that grid cell on that day.
+- **`0`** means no such fire start was recorded there that day.
+
+The model predicts the probability of class **`1`**.
+
+------------------------------------------------------------------------
+
+User
+
+Ok, is there a test dataset too? Or is the test dataset only generated at runtime?
+
+------------------------------------------------------------------------
+
+Assistant (update)
+
+I’ll check how the code sets aside test rows and whether it saves them separately.
+
+------------------------------------------------------------------------
+
+Assistant
+
+There’s no separate test CSV. The **2025 fire-season rows are already in `datasets/processed/training_table.csv`**. When training runs, the code splits that file in memory by year:
+
+- **2021–2024:** train the model.
+- **April–October 2025:** test it on a fire season it hasn’t seen.
+
+The 2025 test rows in that CSV still contain only a sample of the no-fire rows. A separate command, `score-grid`, builds the **full 2025 test data** one month at a time, evaluates the model on all eligible grid cells and days, and saves summary metrics. After testing, the code trains the final prediction model on all five years. [Training split](/Users/gsjardim/Documents/UOttawa/MIA5100/Project/Julio_repo/mia5100-ml-project/modeling/step3_model_training/train.py:189) · [Full-grid evaluation](/Users/gsjardim/Documents/UOttawa/MIA5100/Project/Julio_repo/mia5100-ml-project/modeling/step4_model_prediction/full_grid_scoring.py:131)
+
+------------------------------------------------------------------------
+
+User
+
+So, are there positive rows from 2021 to 2025 but the training is done using 2021 - 2024 data and the 2025 data is used for testing, is that correct?
+
+------------------------------------------------------------------------
+
+Assistant
+
+Yes. The combined dataset contains positive rows from all five fire seasons, **2021–2025**. For the main test, the code trains on **2021–2024** and tests on **April–October 2025**. Both sets contain fire and no-fire rows.
+
+After testing, the code trains the final model used for predictions on **all five years**, including 2025.
+
+------------------------------------------------------------------------
+
+User
+
+what's the 'monthly_climatology' and 'snowpack_month_start' datasets?
+
+------------------------------------------------------------------------
+
+Assistant (update)
+
+I’ll check what each file stores and how the code uses it.
+
+------------------------------------------------------------------------
+
+Assistant
+
+Both files are created from the project’s data. They answer different questions about each grid cell.
+
+- **`monthly_climatology.csv` — What is a typical July like here?** It summarizes each calendar month across **2021–2025**. For example, a July row combines the Julys from all five years for one grid cell. It contains typical temperature, rainfall, and snow cover. During fire season, it also stores the **average daily fire probability** that the model predicted for that month. The map uses this file when you select a month.
+- **`snowpack_month_start.csv` — How much snow was already on the ground at the start of July 2025?** It stores an estimate for a **specific year and month**. The code uses temperature and precipitation to estimate how much snow builds up or melts. It saves the amount left at the start of each month so the next month’s calculation can carry that snow forward. `swe_mm` is how many millimetres of water the estimated snowpack would yield if it melted.
+
+------------------------------------------------------------------------
+
+User
+
+Hi
+
+------------------------------------------------------------------------
+
+Assistant
+
+Hi! We can pick up where we left off with the wildfire project methodology.
+
+------------------------------------------------------------------------
+
+User
+
+Does the target class carry information for future prediction? In other words, does a positive value in the 'fire' column indicate that a fire could start in the next few days or only on the date for the current row?
+
+------------------------------------------------------------------------
+
+Assistant
+
+Only on the date of the current row. The `fire` column is a **same-day label**.
+
+For example, if a wildfire starts in a grid cell on **July 15** and eventually burns at least **200 hectares**, the July 15 row gets `fire = 1`. The July 14 row gets `fire = 0` if no qualifying fire started in that cell on July 14. The size threshold uses the fire’s eventual burned area, while the label uses its start date.
+
+The model learns to estimate the chance of a qualifying fire starting **on the date being scored**. To predict whether one will start **within the next few days**, you would need to define a different target that looks ahead over that period.
+
+------------------------------------------------------------------------
+
+User
+
+So, basically it learned how to predict labels for historical data only
+
+------------------------------------------------------------------------
+
+Assistant
+
+It **learns from historical data**, but it can score a future date **if you provide weather forecasts and the other inputs it needs for that date**.
+
+The distinction is what this project actually does. Its date-specific predictions use weather data already available for the selected day. Testing on 2025 shows how well the model scored a year it hadn’t trained on, using that year’s weather. That test doesn’t tell you how well it would predict fires several days ahead using forecast weather.
+
+------------------------------------------------------------------------
+
+User
+
+How does the code convert GeoTIFF data into CSV?
+
+------------------------------------------------------------------------
+
+Assistant (update)
+
+I’ll check the SCANFI converter so I can explain what happens to the raster pixels.
+
+------------------------------------------------------------------------
+
+Assistant
+
+The code takes two SCANFI GeoTIFFs, one for **above-ground biomass** and one for **black spruce crown cover**, and combines them into a CSV with **one row per ERA5-Land grid cell**.
+
+1. **Read the smaller version of each raster.** The code uses the GeoTIFF’s 480 m overview, a lower-resolution version of the original 30 m image. It reads the image in strips and skips pixels marked as missing.
+2. **Locate each pixel.** It converts each pixel centre from the raster’s map projection to latitude and longitude, then assigns it to the nearest cell on the 0.1° ERA5-Land weather grid.
+3. **Summarize the pixels in each cell.** It averages the biomass values and the black spruce percentages separately. It also estimates forest cover as the percentage of valid biomass pixels with **at least 10 tonnes of biomass per hectare**. For example, if 60 out of 100 valid biomass pixels meet that threshold, the cell gets `forest_cover_pct = 60`.
+4. **Save the results.** The output, `scanfi_fuel_grid_era5land.csv`, stores the cell coordinates, average biomass, average black spruce percentage, estimated forest cover, and the number of biomass pixels used. Cells with no valid data from either raster are omitted.
+
+This puts the forest data on the same grid as the weather data, so the project can combine them using latitude and longitude. [SCANFI converter](/Users/gsjardim/Documents/UOttawa/MIA5100/Project/Julio_repo/mia5100-ml-project/modeling/step1_data_preparation/scanfi.py:38)
+
+------------------------------------------------------------------------
+
+User
+
+I want to make one change: Decrease the threshold of 200 ha of area burned to be considered as positive. Where should I change it?
+
+------------------------------------------------------------------------
+
+Assistant (update)
+
+I’ll check whether the 200 ha cutoff comes from the code or the supplied fire records.
+
+------------------------------------------------------------------------
+
+Assistant
+
+The **200 ha cutoff comes from the input CSV**. I checked `NFDB_point_large_fires.csv`: its smallest recorded fire is exactly 200 ha, and it contains no smaller fires. To lower the cutoff, you’ll need an NFDB fire-point file that includes smaller fires and covers the years you want to train and test on.
+
+1. In [modeling/config.py](/Users/gsjardim/Documents/UOttawa/MIA5100/Project/Julio_repo/mia5100-ml-project/modeling/config.py:25), point `NFDB_CSV` to the new file.
+2. In [`fire_cell_days()` in training_table.py](/Users/gsjardim/Documents/UOttawa/MIA5100/Project/Julio_repo/mia5100-ml-project/modeling/step2_feature_engineering/training_table.py:45), filter by `size_ha` to set the minimum for a positive label. For example, for **100 ha**, add this immediately after `fires = nfdb.load_fires()`:
+
+   ```python
+   fires = fires[fires["size_ha"] >= 100]
+   ```
+
+   Changing the source file also changes the historical fire-frequency feature, because it reads from the same file. If you want the new cutoff to apply to both labels and fire history, put the filter in [`load_fires()`](/Users/gsjardim/Documents/UOttawa/MIA5100/Project/Julio_repo/mia5100-ml-project/modeling/step1_data_preparation/nfdb.py:34) before it removes duplicates.
+
+3. Rebuild the training table and retrain so the saved `fire` labels reflect the new cutoff:
+
+   ```bash
+   /opt/anaconda3/bin/python -m modeling train --rebuild-table
+   ```
+
+If you use the map’s monthly fire probabilities, run `score-grid` after retraining to refresh those probabilities too.
+
+------------------------------------------------------------------------
+
+User
+
+I have added a new fire dataset: mia5100-ml-project/datasets/fire_occurrence_nfdb/fire_points_2020_2025_clean.parquet ; The columns are not the same as the other one. Please make the necessary minimum changes so that the training dataset will be created using this source instead, and to retrain the model.
+
+------------------------------------------------------------------------
+
+Assistant (update)
+
+I’ll inspect the Parquet schema and update the fire loader so the training pipeline can use the new file.
+
+------------------------------------------------------------------------
+
+Assistant (update)
+
+The new file’s last fire date is August 31, 2025. I’ll end the holdout there so September and October aren’t treated as fire-free. I’ll keep the original CSV as the source for the pre-2021 fire-history feature.
+
+------------------------------------------------------------------------
+
+Assistant (update)
+
+The rebuilt table has 435,385 rows, including 26,899 fire cell-days. Training has started comparing model settings using the 2021–2024 data.
+
+------------------------------------------------------------------------
+
+Assistant (update)
+
+The first model configuration finished. The training script is still comparing settings before it evaluates the selected model on the 2025 holdout.
+
+------------------------------------------------------------------------
+
+User
+
+Is the model still running?
+
+------------------------------------------------------------------------
+
+Assistant (update)
+
+Yes. The training table is saved, and two of the nine model configurations have finished. The process is still running model selection.
+
+------------------------------------------------------------------------
+
+Assistant (update)
+
+Five of the nine configurations have finished. I also verified that the rebuilt 2025 holdout contains 66,642 rows, including 4,668 positive cell-days, and ends on August 31.
+
+------------------------------------------------------------------------
+
+User
+
+save this chat to a text file
+
+------------------------------------------------------------------------
+
+Assistant (update)
+
+I’ll save the conversation to a text file in the project while training continues.

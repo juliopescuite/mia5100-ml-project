@@ -24,6 +24,9 @@ from modeling.step2_feature_engineering.tabular_features import add_tabular_feat
 from modeling.step2_feature_engineering.weather_features import gather_weather, load_feature_window
 
 TRAINING_TABLE_CSV = PROCESSED_DIR / "training_table.csv"
+FUTURE_TRAINING_TABLE_CSV = PROCESSED_DIR / "training_table_next_7_days.csv"
+FUTURE_TARGET = "fire-next-7-days"
+FORECAST_DAYS = 7
 
 
 def canada_mask(lat_axis, lon_axis):
@@ -40,19 +43,30 @@ def season_months():
 
 def fire_cell_days(daily, n_days, cells):
     """Unique (day, lat index, lon index) of NFDB fire starts that fall on `cells`."""
-    lat, lon = daily.latitude.values, daily.longitude.values
     days = pd.DatetimeIndex(daily.time.values[-n_days:])
+    return _positive_cell_days(daily, days, cells, [0])
+
+
+def _positive_cell_days(daily, days, cells, days_before_fire):
+    """Map each fire to its cell and the prediction dates that can see it in their target."""
+    if days.empty:
+        return np.empty((0, 3), dtype=int)
+    lat, lon = daily.latitude.values, daily.longitude.values
     fires = nfdb.load_fires()
-    fires = fires[fires["date"].isin(days)]
+    fires = fires[fires["date"].between(days[0] + pd.Timedelta(days=min(days_before_fire)),
+                                       days[-1] + pd.Timedelta(days=max(days_before_fire)))]
     yi, ok_y = nearest_grid_index(fires["lat"], lat)          # snap each fire to its cell
     xi, ok_x = nearest_grid_index(fires["lon"], lon)
-    ti = days.get_indexer(fires["date"])
     keep = ok_y & ok_x & cells[yi, xi]
-    # several fires in one cell on one day become one positive ("at least one new fire")
-    return np.unique(np.c_[ti, yi, xi][keep], axis=0).reshape(-1, 3)
+    matches = []
+    for lead in days_before_fire:
+        ti = days.get_indexer(fires["date"] - pd.Timedelta(days=lead))
+        matched = keep & (ti >= 0)
+        matches.append(np.c_[ti[matched], yi[matched], xi[matched]])
+    return np.unique(np.concatenate(matches), axis=0)
 
 
-def sample_month(daily, n_days, cells, neg_rate, rng):
+def sample_month(daily, n_days, cells, neg_rate, rng, *, target="fire", last_prediction_date=None):
     """All fire cell-days of the month plus a random `neg_rate` share of the others.
 
     Fire cell-days are ~1 in 100,000, so keeping every negative would give a table of
@@ -61,45 +75,57 @@ def sample_month(daily, n_days, cells, neg_rate, rng):
     """
     lat, lon = daily.latitude.values, daily.longitude.values
     offset = daily.sizes["time"] - n_days
-    pos = fire_cell_days(daily, n_days, cells)
+    days = pd.DatetimeIndex(daily.time.values[offset:])
+    if last_prediction_date is not None:
+        days = days[days <= last_prediction_date]
+    leads = range(1, FORECAST_DAYS + 1) if target == FUTURE_TARGET else [0]
+    pos = _positive_cell_days(daily, days, cells, leads)
     cy, cx = np.nonzero(cells)
-    nt, nc = np.nonzero(rng.random((n_days, len(cy))) < neg_rate)   # Bernoulli(neg_rate) draw
+    nt, nc = np.nonzero(rng.random((len(days), len(cy))) < neg_rate)
     neg = np.c_[nt, cy[nc], cx[nc]]
     pos_keys = {tuple(r) for r in pos}
     neg = neg[[tuple(r) not in pos_keys for r in neg]]
     idx = np.concatenate([pos, neg]).astype(int)
-    days = pd.DatetimeIndex(daily.time.values)
-    rows = pd.DataFrame({"date": days[offset + idx[:, 0]], "lat": lat[idx[:, 1]],
+    rows = pd.DataFrame({"date": days[idx[:, 0]], "lat": lat[idx[:, 1]],
                          "lon": lon[idx[:, 2]],
-                         "fire": np.r_[np.ones(len(pos)), np.zeros(len(neg))].astype("int8")})
+                         target: np.r_[np.ones(len(pos)), np.zeros(len(neg))].astype("int8")})
     return gather_weather(rows, daily, offset + idx[:, 0], idx[:, 1], idx[:, 2])
 
 
-def build_training_table(months=None, neg_rate=0.003, seed=42, save=True):
+def build_training_table(months=None, neg_rate=0.003, seed=42, save=True, *, next_7_days=False):
     """Sample every fire-season month and add all candidate features.
 
     Args:
         months: monthly Periods to use (default: season_months()).
         neg_rate: share of no-fire cell-days kept.
         seed: random seed of the negative sampling.
-        save: also write the table to TRAINING_TABLE_CSV.
+        save: write the table to the CSV for the selected target.
+        next_7_days: label starts in the following seven days using the same grid cell.
     """
     rng = np.random.default_rng(seed)
+    target = FUTURE_TARGET if next_7_days else "fire"
+    path = FUTURE_TRAINING_TABLE_CSV if next_7_days else TRAINING_TABLE_CSV
+    last_prediction_date = None
+    if next_7_days:
+        last_prediction_date = nfdb.load_fires()["date"].max() - pd.Timedelta(days=FORECAST_DAYS)
     frames = []
     for period in months or season_months():
+        if last_prediction_date is not None and period.start_time > last_prediction_date:
+            continue
         daily, n_days = load_feature_window(period)
         cells = canada_mask(daily.latitude.values, daily.longitude.values)
         cells &= daily.temp_c.isel(time=-1).notnull().values           # land cells only
-        month_rows = sample_month(daily, n_days, cells, neg_rate, rng)
-        print(f"  {period}: {int(month_rows.fire.sum())} fire cell-days, "
-              f"{int((month_rows.fire == 0).sum()):,} sampled negatives")
+        month_rows = sample_month(daily, n_days, cells, neg_rate, rng, target=target,
+                                  last_prediction_date=last_prediction_date)
+        print(f"  {period}: {int(month_rows[target].sum()):,} positive cell-days, "
+              f"{int((month_rows[target] == 0).sum()):,} sampled negatives")
         frames.append(month_rows)
     table = pd.concat(frames, ignore_index=True)
     table = add_tabular_features(table, cwfis.load_observations(table["date"].unique()))
     table["year"] = pd.DatetimeIndex(table["date"]).year
     if save:
-        TRAINING_TABLE_CSV.parent.mkdir(parents=True, exist_ok=True)
-        table.to_csv(TRAINING_TABLE_CSV, index=False, float_format="%.5g")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        table.to_csv(path, index=False, float_format="%.5g")
     return table
 
 
