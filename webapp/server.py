@@ -29,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from modeling.config import MODEL_PATH
+from modeling.config import NEXT_7_DAYS_MODEL_PATH
 from webapp.api import WildfireAPI
 
 INDEX_HTML = Path(__file__).with_name("static") / "index.html"
@@ -84,7 +84,7 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8000)
-    ap.add_argument("--model", default=MODEL_PATH)
+    ap.add_argument("--model", default=NEXT_7_DAYS_MODEL_PATH)
     args = ap.parse_args()
 
     print("Loading model, fire history and fuel grid ...")

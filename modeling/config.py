@@ -34,6 +34,7 @@ CLIMATOLOGY_CSV = PROCESSED_DIR / "monthly_climatology.csv"
 # ----------------------------------------------------------------------------- outputs
 MODEL_DIR = ROOT / "models"
 MODEL_PATH = MODEL_DIR / "wildfire_lgbm.joblib"
+NEXT_7_DAYS_MODEL_PATH = MODEL_DIR / "wildfire_lgbm_next_7_days.joblib"
 HOLDOUT_MODEL_PATH = MODEL_DIR / "wildfire_lgbm_holdout.joblib"
 PREVIOUS_MODEL_PATH = MODEL_DIR / "previous" / "wildfire_lgbm_v1.joblib"
 REPORT_DIR = MODEL_DIR / "reports"

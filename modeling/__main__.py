@@ -16,6 +16,7 @@
     python -m modeling convert                 # 1. raw datasets -> CSV (add --delete-source)
     python -m modeling download 2026-09        # 1. fetch + convert more ERA5-Land months
     python -m modeling build-snowpack          # 2. month-start snow states for the snow proxy
+    python -m modeling build-next-7-days       # 2. seven-day training table
     python -m modeling train                   # 3. CV, holdout test, comparison, final model
     python -m modeling score-grid              # 4. climatology + per-area evaluation
     python -m modeling predict-areas           # 4. forecasts for the evaluation areas
@@ -43,12 +44,14 @@ def main():
     d.add_argument("months", nargs="+", help="months as YYYY-MM")
 
     sub.add_parser("build-snowpack", help="save month-start snowpack states")
+    sub.add_parser("build-next-7-days", help="build the seven-day training table")
 
     t = sub.add_parser("train", help="train, evaluate and save the models")
     t.add_argument("--neg-rate", type=float, default=0.003,
                    help="share of no-fire cell-days kept in the training table")
     t.add_argument("--seed", type=int, default=42)
     t.add_argument("--rebuild-table", action="store_true", help="re-sample the training table")
+    t.add_argument("--next-7-days", action="store_true", help="train and evaluate the seven-day target")
 
     sub.add_parser("score-grid", help="score every cell-day: climatology + area evaluation")
     sub.add_parser("predict-areas", help="day forecasts for every evaluation area")
@@ -87,9 +90,15 @@ def main():
         # the record is continuous from January of the first training year
         months = [p for p in era5land.available_months() if p.year >= FIRST_TRAINING_YEAR]
         print(f"  {snowpack.build_month_start_states(months, canada_mask(*era5_axes()))}")
+    elif args.command == "build-next-7-days":
+        from modeling.step2_feature_engineering.training_table import (
+            FUTURE_TRAINING_TABLE_CSV, build_training_table,
+        )
+        table = build_training_table(next_7_days=True)
+        print(f"Saved {len(table):,} rows to {FUTURE_TRAINING_TABLE_CSV}")
     elif args.command == "train":
         from modeling.step3_model_training.train import train
-        train(args.neg_rate, args.seed, args.rebuild_table)
+        train(args.neg_rate, args.seed, args.rebuild_table, next_7_days=args.next_7_days)
     elif args.command == "score-grid":
         from modeling.step4_model_prediction.full_grid_scoring import score_grid
         score_grid()
