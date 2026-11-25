@@ -18,12 +18,14 @@ Kept free of HTTP code so it can be reused by another server or tested directly.
 
 import json
 import threading
+from pathlib import Path
 
 import joblib
 import numpy as np
 import pandas as pd
 
-from modeling.config import CANADA_BOUNDS, FIRE_SEASON_MONTHS, FIRST_TRAINING_YEAR, MODEL_PATH
+from modeling.config import (CANADA_BOUNDS, FIRE_SEASON_MONTHS, FIRST_TRAINING_YEAR, MODEL_PATH,
+                             NEXT_7_DAYS_MODEL_PATH)
 from modeling.geo_utils import haversine_km, prob_at_least_one
 from modeling.step1_data_preparation import cwfis, era5land
 from modeling.step2_feature_engineering.snowpack import SNOW_COVER_MM
@@ -51,11 +53,15 @@ def finite_or_none(values):
 
 
 class WildfireAPI:
-    """Holds the model in memory and answers info/predict requests."""
+    """Holds the models in memory and answers info/predict requests."""
 
-    def __init__(self, model_path=MODEL_PATH):
-        """Load the final model bundle (trained by `python -m modeling train`)."""
-        self.bundle = joblib.load(model_path)
+    def __init__(self, model_path=MODEL_PATH, next_7_days_model_path=NEXT_7_DAYS_MODEL_PATH):
+        """Load the daily model (`python -m modeling train`) and, if it exists, the 7-day
+        model (`python -m modeling train --next-7-days`)."""
+        self.bundles = {1: joblib.load(model_path)}
+        if next_7_days_model_path and Path(next_7_days_model_path).exists():
+            bundle = joblib.load(next_7_days_model_path)
+            self.bundles[bundle.get("forecast_days", 7)] = bundle
         self.stations = cwfis.station_list()
         # xarray/pandas caches are filled lazily; serialise requests that may fill them
         self._lock = threading.Lock()
@@ -67,7 +73,8 @@ class WildfireAPI:
         return {"first_date": months[0].start_time.date().isoformat() if months else None,
                 "last_date": months[-1].end_time.date().isoformat() if months else None,
                 "fwi_last_date": cwfis.last_observation_date().date().isoformat(),
-                "season_months": list(FIRE_SEASON_MONTHS), "max_radius_km": MAX_RADIUS_KM}
+                "season_months": list(FIRE_SEASON_MONTHS), "max_radius_km": MAX_RADIUS_KM,
+                "forecast_days": sorted(self.bundles)}
 
     def stations_near(self, lat, lon, radius_km, date=None):
         """CWFIS weather stations within the circle (+ margin), with that day's FWI codes."""
@@ -84,8 +91,11 @@ class WildfireAPI:
                        last_date=st.last_date.dt.strftime("%Y-%m-%d"))
         return to_records(st.drop(columns="distance_km").round(3))
 
-    def predict(self, lat, lon, radius_km, date=None, month=None):
+    def predict(self, lat, lon, radius_km, date=None, month=None, days=1):
         """Forecast for one day (`date`) or a typical calendar month (`month` 1-12).
+
+        With a date, `days` picks the model: 1 = a fire starts on that day, 7 = a fire starts
+        in the 7 days after it. The month view always uses the daily climatology.
 
         Returns query, summary, warnings, usual weather (and the day's actual weather),
         per-cell results and nearby stations.
@@ -101,13 +111,17 @@ class WildfireAPI:
             raise ValueError(f"Radius must be between 0 and {MAX_RADIUS_KM} km")
         if (date is None) == (month is None):
             raise ValueError("Give either a date or a month")
+        days = int(days) if date is not None else 1
+        if days not in self.bundles:
+            raise ValueError(f"No {days}-day model loaded (available: {sorted(self.bundles)})")
+        bundle = self.bundles[days]
 
         warnings = []
         with self._lock:
             if date is not None:
                 date = pd.Timestamp(date).normalize()
                 month = date.month
-                rows = predict_day(lat, lon, radius_km, date, self.bundle, warn=warnings.append)
+                rows = predict_day(lat, lon, radius_km, date, bundle, warn=warnings.append)
                 actual = {c: float(rows[c].mean()) for c in USUAL_WEATHER_COLS}
                 actual["snow_cover_pct"] = float(100 * (rows.snow_swe_mm > SNOW_COVER_MM).mean())
             else:
@@ -125,7 +139,7 @@ class WildfireAPI:
             "query": {"lat": lat, "lon": lon, "radius_km": radius_km, "month": month,
                       "date": None if date is None else f"{date:%Y-%m-%d}",
                       "mode": "day" if date is not None else "month",
-                      "forecast_days": self.bundle.get("forecast_days", 0) if date is not None else 0},
+                      "forecast_days": bundle.get("forecast_days", 0) if date is not None else 0},
             "summary": {"n_cells": len(rows), "p_any": prob_at_least_one(p) if len(p) else None,
                         "mean_p": float(p.mean()) if len(p) else None,
                         "max_p": float(p.max()) if len(p) else None,
