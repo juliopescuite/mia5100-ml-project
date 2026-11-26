@@ -20,6 +20,8 @@
 <title>Wildfire Risk Map</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://unpkg.com/flatpickr@4.6.13/dist/flatpickr.min.css">
+<script src="https://unpkg.com/flatpickr@4.6.13/dist/flatpickr.min.js"></script>
 <style>
   :root {
     --bg: #f7f6f3; --panel: #ffffff; --text: #1f2328; --muted: #5f6670;
@@ -49,6 +51,23 @@
   input[type=number], input[type=date], select { width: 100%; padding: 7px 8px; border: 1px solid var(--border);
           border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
   input[type=range] { width: 100%; accent-color: var(--accent); }
+  #dayBox input { width: 100%; padding: 7px 8px; border: 1px solid var(--border); border-radius: 6px;
+          background: var(--bg); color: var(--text); font: inherit; cursor: pointer; }
+  .flatpickr-calendar { background: var(--panel); border: 1px solid var(--border); box-shadow: 0 6px 18px rgba(0,0,0,.18); }
+  .flatpickr-calendar.arrowTop:before, .flatpickr-calendar.arrowTop:after { border-bottom-color: var(--border); }
+  .flatpickr-months .flatpickr-month, .flatpickr-current-month input.cur-year,
+  .flatpickr-current-month .flatpickr-monthDropdown-months, span.flatpickr-weekday,
+  .flatpickr-day { color: var(--text); fill: var(--text); background: transparent; }
+  .flatpickr-current-month .flatpickr-monthDropdown-months option { background: var(--panel); }
+  .flatpickr-months .flatpickr-prev-month svg, .flatpickr-months .flatpickr-next-month svg { fill: var(--text); }
+  .flatpickr-day:hover, .flatpickr-day:focus { background: var(--bg); border-color: var(--border); }
+  .flatpickr-day.prevMonthDay, .flatpickr-day.nextMonthDay { color: var(--muted); }
+  .flatpickr-day.flatpickr-disabled, .flatpickr-day.flatpickr-disabled:hover { color: var(--muted); opacity: .35; }
+  .flatpickr-day.today { border-color: var(--muted); }
+  .flatpickr-day.selected, .flatpickr-day.selected:hover { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  /* the 7 days covered by a "Next 7 days" forecast */
+  .flatpickr-day.fc-window { background: color-mix(in srgb, var(--accent) 22%, transparent);
+          border-color: transparent; border-radius: 0; box-shadow: none; }
   .seg { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; margin-top: 4px; }
   .seg label { flex: 1; margin: 0; text-align: center; padding: 7px; cursor: pointer; font-weight: 500; }
   .seg input { display: none; }
@@ -104,10 +123,12 @@
   <label>Forecast for</label>
   <div class="seg">
     <label><input type="radio" name="mode" value="day" checked><span>A specific day</span></label>
+    <label id="weekOpt"><input type="radio" name="mode" value="week"><span>Next 7 days</span></label>
     <label><input type="radio" name="mode" value="month"><span>A typical month</span></label>
   </div>
 
-  <div id="dayBox"><label for="date">Date</label><input id="date" type="date" value="2025-07-15"></div>
+  <div id="dayBox"><label for="date" id="dateLabel">Date</label><input id="date" type="date" value="2025-07-15">
+    <div class="hint" id="windowHint" hidden></div></div>
   <div id="monthBox" hidden><label for="month">Month</label><select id="month"></select></div>
   <div class="hint" id="dateHint"></div>
 
@@ -185,9 +206,37 @@ function syncShapes() {
   marker.setLatLng(ll);
   circle.setLatLng(ll).setRadius(+$("radius").value * 1000);
 }
+// calendar for the "Date" / "Forecast issued on" field (falls back to the native date input)
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const fmtDay = d => d.toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" });
+function forecastWindow(issued) {          // days d+1 .. d+7 covered by the 7-day model
+  return issued && mode() === "week" ? [addDays(issued, 1), addDays(issued, 7)] : null;
+}
+const picker = window.flatpickr ? flatpickr($("date"), {
+  dateFormat: "Y-m-d", altInput: true, altFormat: "D, M j, Y", disableMobile: true,
+  defaultDate: $("date").value, locale: { firstDayOfWeek: 1 },
+  onDayCreate(_, __, fp, day) {
+    const w = forecastWindow(fp.selectedDates[0]);
+    if (w && day.dateObj >= w[0] && day.dateObj <= w[1]) day.classList.add("fc-window");
+  },
+  onChange() { syncWindow(); predict(); },
+}) : null;
+if (!picker) $("date").addEventListener("change", () => { syncWindow(); predict(); });
+
+function syncWindow() {
+  const issued = picker ? picker.selectedDates[0] : $("date").valueAsDate &&
+    new Date($("date").valueAsDate.getTime() + $("date").valueAsDate.getTimezoneOffset() * 60000);
+  const w = forecastWindow(issued);
+  $("windowHint").hidden = !w;
+  if (w) $("windowHint").textContent = `Covers fire starts from ${fmtDay(w[0])} to ${fmtDay(w[1])}.`;
+  picker?.redraw();
+}
+
 function syncMode() {
-  $("dayBox").hidden = mode() !== "day";
+  $("dayBox").hidden = mode() === "month";
+  $("dateLabel").textContent = mode() === "week" ? "Forecast issued on" : "Date";
   $("monthBox").hidden = mode() !== "month";
+  syncWindow();
 }
 
 map.on("click", e => {
@@ -214,7 +263,8 @@ async function predict() {
   controller?.abort();
   controller = new AbortController();
   const q = new URLSearchParams({ lat: $("lat").value, lon: $("lon").value, radius_km: $("radius").value });
-  if (mode() === "day") q.set("date", $("date").value); else q.set("month", $("month").value);
+  if (mode() === "month") q.set("month", $("month").value);
+  else { q.set("date", $("date").value); if (mode() === "week") q.set("days", 7); }
   $("go").disabled = true; $("go").textContent = "Predicting…";
   try {
     const res = await fetch("/api/predict?" + q, { signal: controller.signal });
@@ -348,7 +398,9 @@ function render(d) {
 fetch("/api/info").then(r => r.json()).then(info => {
   if (!info.first_date) { $("dateHint").textContent = "No ERA5-Land files found."; return; }
   $("date").min = info.first_date; $("date").max = info.last_date;
+  picker?.set({ minDate: info.first_date, maxDate: info.last_date });
   $("radius").max = info.max_radius_km;
+  $("weekOpt").hidden = !info.forecast_days.includes(7);   // 7-day model not trained yet
   const season = info.season_months.map(m => MONTHS[m - 1].slice(0, 3));
   $("dateHint").textContent = `Weather ${info.first_date} to ${info.last_date}; station FWI until ${info.fwi_last_date}. ` +
     `Trained on ${season[0]}–${season[season.length - 1]}.`;

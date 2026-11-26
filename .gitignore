@@ -224,5 +224,11 @@ __marimo__/
 /models/
 /predictions/
 .idea/
+.idea/**
 *.iml
 /datasets.zip
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini

@@ -22,7 +22,9 @@
 estimate the probability that a **new large wildfire (≥ 200 ha) starts** in that cell. The
 model is a LightGBM gradient-boosted tree classifier trained on 2021–2025 fire starts,
 daily weather, Fire Weather Index (FWI) observations and forest-fuel maps. A local web map
-shows the forecast for a day or for a typical month.
+shows the forecast for a day or for a typical month. A second model with the same inputs
+estimates the probability that a large fire starts in a cell **during the next 7 days**
+(`wildfire_lgbm_next_7_days.joblib`); the web map offers it as a "Next 7 days" option.
 
 ---
 
@@ -35,12 +37,18 @@ pip install -e ".[convert]"                            # [convert] only to rebui
 python -m modeling convert --delete-source             # 1. raw files -> CSV (already done here)
 python -m modeling build-snowpack                      # 2. snowpack proxy states
 python -m modeling train                               # 3. CV + holdout + comparison + final model (~6 min)
+python -m modeling train --next-7-days                 # 3b. 7-day model -> models/wildfire_lgbm_next_7_days.joblib (~45 min)
 python -m modeling score-grid                          # 4. climatology + per-area evaluation (~1 h)
 python -m modeling predict --lat 56.7 --lon -111.4 --radius-km 75 --date 2025-07-15
 python -m modeling predict --lat 56.7 --lon -111.4 --radius-km 75 --month 7
 python -m modeling predict-areas                       # forecasts for 11 test areas
 python -m webapp.server                                # map at http://127.0.0.1:8000
 ```
+
+`train --next-7-days` builds `datasets/processed/training_table_next_7_days.csv` first if it does
+not exist yet (most of the run time). You can build only the table with
+`python -m modeling build-next-7-days`, and re-sample it with `--rebuild-table`. The map loads
+both models; if the 7-day file is missing, its option is simply hidden.
 
 More ERA5-Land months: `python -m modeling download 2026-09` (needs a free CDS account and `~/.cdsapirc`).
 
@@ -62,6 +70,16 @@ modeling/
 webapp/                              server.py (HTTP), api.py (JSON), static/index.html (Leaflet map)
 datasets/  models/  predictions/     data and outputs (git-ignored)
 ```
+
+Model outputs in `models/`:
+
+| File | Target | Trained on |
+|---|---|---|
+| `wildfire_lgbm.joblib` | a fire starts in the cell **that day** | 2021–2025 |
+| `wildfire_lgbm_holdout.joblib` | same, used to score the 2025 holdout | 2021–2024 |
+| `wildfire_lgbm_next_7_days.joblib` | a fire starts in the cell **in the next 7 days** | 2021–2025 |
+| `wildfire_lgbm_holdout_next_7_days.joblib` | same, used to score the 2025 holdout | 2021–2024 |
+| `reports/training_report.json`, `reports/training_report_next_7_days.json` | CV grid, holdout metrics, feature importance | – |
 
 Python packages cannot start with a digit, so the numbered steps are named `step1_…` to `step4_…`.
 
@@ -197,8 +215,55 @@ Canada-wide on 29 M unseen 2025 cell-days the model ranks fires at ROC-AUC 0.942
 
 ---
 
+## 7-day forecast model (`python -m modeling train --next-7-days`)
+
+**Target `fire-next-7-days`:** for a cell and a prediction date *d*, the label is 1 if at least one
+NFDB large fire starts in **the same cell** on any day from *d* + 1 to *d* + 7. The inputs are the
+same 27 features as the daily model, all measured on day *d*, so the model uses only information
+available when the forecast is made. Prediction dates stop 7 days before the last NFDB fire
+(2025-09-21), so every label covers a full week.
+
+**What changes compared with the daily model** (`training_table.py`, `train.py`):
+* **Sampling:** the same 0.3 % negative rate and the same `ln(0.003)` correction. One fire marks up
+  to 7 prediction dates as positive, so the table has 20,163 positives in 437,181 rows (about 5 %),
+  compared with 2,901 positives in the daily table.
+* **Forward validation instead of LOYO.** Labels look a week ahead, so each fold trains only on
+  years before the test year, with a 7-day gap (folds 2022, 2023, 2024). The 2025 holdout model
+  is also trained only on dates at least 7 days before the first 2025 test day. Only the 27-feature
+  set is searched (3 regularisation levels, one seed).
+* **Selected:** `regularised` parameters (as for the daily model), 58 trees; mean forward-CV
+  PR-AUC 0.311 (2022: 0.239, 2023: 0.326, 2024: 0.369). All three parameter sets were within 0.004.
+
+**2025 holdout** (2025-04-01 → 09-21, 74,139 sampled rows, 3,637 positives):
+
+| Metric | Train (2021–24) | **Holdout 2025** | FWI-only baseline (2025) |
+|---|---|---|---|
+| PR-AUC | 0.455 | **0.273** | 0.136 |
+| ROC-AUC | 0.930 | **0.893** | 0.800 |
+| Recall in top 10 % of rows | 69 % | **53 %** | – |
+| Brier skill score | 0.248 | **0.147** | – |
+| Expected / observed positives | 0.92 | **1.01** | – |
+
+**Feature importance (gain):** DMC 33 %, fire history 20 %, 7-day RH 11 %, season (sin + cos) 18 %,
+VPD 5 %. Compared with the daily model, same-day temperature matters less and slower signals
+(fuel dryness, climatology, season) matter more, as expected when the forecast looks a week ahead.
+
+**Reading the numbers:** the base rate is about 5 % of the sampled rows instead of 0.6 %, so its
+PR-AUC cannot be compared directly with the daily model's. The useful comparison is against FWI
+alone (2× better PR-AUC). Calibration on 2025 is close to 1, so `P(at least one fire in 7 days)`
+can be read as a probability. The model uses weather on day *d* only and no weather forecast, so
+skill drops for fires driven by weather changes later in the week. The train/holdout gap
+(0.455 → 0.273) is larger than for the daily model, because consecutive positive days of the
+same fire are correlated. `score-grid` and `predict-areas` still use the daily model.
+
+---
+
 ## Web map (`python -m webapp.server`)
 
+* **Three forecast options:** **a specific day** (daily model, `wildfire_lgbm.joblib`),
+  **next 7 days** (`wildfire_lgbm_next_7_days.joblib`: the chance that a fire starts in the 7 days
+  after the chosen date, using that date's conditions; legend and tooltips say "next 7 days") and
+  **a typical month**. Override the files with `--model` / `--next-7-days-model`.
 * **Forecast for a specific day** (actual ERA5-Land weather and station FWI) **or a typical
   month** (mean of the model's daily probabilities over 2021–2025 for that month, not a
   prediction from averaged weather).
@@ -207,7 +272,7 @@ Canada-wide on 29 M unseen 2025 cell-days the model ranks fires at ROC-AUC 0.942
 * **Layers:** fire-risk cells; CWFIS **weather stations** (icons with that day's FWI codes);
   **snow cover** (dashed outlines plus a ❄ gauge with the share of snowy cells and mean SWE);
   **fuel/biomass** (green shading plus 🌲 icons on the heaviest-fuel cells).
-* API: `/api/info`, `/api/predict?lat&lon&radius_km&date=YYYY-MM-DD` or `…&month=1-12`.
+* API: `/api/info`, `/api/predict?lat&lon&radius_km&date=YYYY-MM-DD[&days=1|7]` or `…&month=1-12`.
 
 ## Limitations and next steps
 
