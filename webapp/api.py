@@ -27,7 +27,7 @@ import pandas as pd
 from modeling.config import (CANADA_BOUNDS, FIRE_SEASON_MONTHS, FIRST_TRAINING_YEAR, MODEL_PATH,
                              NEXT_7_DAYS_MODEL_PATH)
 from modeling.geo_utils import haversine_km, prob_at_least_one
-from modeling.step1_data_preparation import cwfis, era5land
+from modeling.step1_data_preparation import cwfis, era5land, nfdb
 from modeling.step2_feature_engineering.snowpack import SNOW_COVER_MM
 from modeling.step4_model_prediction.predict import (USUAL_WEATHER_COLS, predict_day,
                                                      predict_month, usual_weather)
@@ -38,6 +38,7 @@ CELL_COLS = ["lat", "lon", "distance_km", "p_fire", "fwi", "temp_c", "rh_pct", "
              "forest_cover_pct", "black_spruce_pct", "observed_fires_per_year"]
 MAX_RADIUS_KM = 300
 STATION_MARGIN_KM = 50      # also show stations just outside the circle (they feed the IDW)
+FIRE_COLS = ["lat", "lon", "date", "size_ha", "cause", "firename", "src_agency", "distance_km"]
 
 
 def to_records(df):
@@ -91,6 +92,24 @@ class WildfireAPI:
                        last_date=st.last_date.dt.strftime("%Y-%m-%d"))
         return to_records(st.drop(columns="distance_km").round(3))
 
+    def fires_near(self, lat, lon, radius_km, date=None, month=None, days=1):
+        """NFDB large fires (>= 200 ha) that started inside the circle in the selected period.
+
+        Day: fires starting that day. Next 7 days: fires starting on days d+1 .. d+7 (the
+        window the 7-day model covers). Month: fires starting in that calendar month from
+        FIRST_TRAINING_YEAR on (the years behind the "usual" climatology). Largest first.
+        """
+        f = nfdb.load_fires().dropna(subset=["date"])
+        if date is not None:
+            start = date + pd.Timedelta(days=1 if days > 1 else 0)
+            f = f[f.date.between(start, start + pd.Timedelta(days=days - 1))]
+        else:
+            f = f[(f.date.dt.month == month) & (f.year >= FIRST_TRAINING_YEAR)]
+        f = f.assign(distance_km=haversine_km(lat, lon, f.lat.to_numpy(), f.lon.to_numpy()))
+        f = f[f.distance_km <= radius_km].sort_values("size_ha", ascending=False)
+        f = f.assign(date=f.date.dt.strftime("%Y-%m-%d"))
+        return to_records(f[FIRE_COLS].round({"distance_km": 1, "size_ha": 1}))
+
     def predict(self, lat, lon, radius_km, date=None, month=None, days=1):
         """Forecast for one day (`date`) or a typical calendar month (`month` 1-12).
 
@@ -98,7 +117,7 @@ class WildfireAPI:
         in the 7 days after it. The month view always uses the daily climatology.
 
         Returns query, summary, warnings, usual weather (and the day's actual weather),
-        per-cell results and nearby stations.
+        per-cell results, nearby stations and the observed large fires.
 
         Raises:
             ValueError: invalid input or no data for the point/date.
@@ -132,6 +151,7 @@ class WildfireAPI:
                 actual = None
             usual = usual_weather(lat, lon, radius_km, month)
             stations = self.stations_near(lat, lon, radius_km, date)
+            fires = self.fires_near(lat, lon, radius_km, date, month, days)
 
         p = rows.p_fire.dropna()
         cells = rows[[c for c in CELL_COLS if c in rows]].astype(float).round(6)
@@ -150,4 +170,5 @@ class WildfireAPI:
             "warnings": warnings,
             "cells": to_records(cells),
             "stations": stations,
+            "fires": fires,
         }

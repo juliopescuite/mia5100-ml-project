@@ -26,13 +26,13 @@
   :root {
     --bg: #f7f6f3; --panel: #ffffff; --text: #1f2328; --muted: #5f6670;
     --border: #e2e0db; --accent: #c2410c; --accent-text: #ffffff; --warn-bg: #fff4e5; --warn: #8a4b00;
-    --snow: #2b6cb0; --fuel: #2f6b2f; --station: #4a3aa8; --up: #b42318; --down: #1d5fa8;
+    --snow: #2b6cb0; --fuel: #2f6b2f; --station: #4a3aa8; --up: #b42318; --down: #1d5fa8; --fire: #1d4ed8;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #15171a; --panel: #1e2125; --text: #e8e6e3; --muted: #9aa0a6;
       --border: #33373d; --accent: #f97316; --accent-text: #15171a; --warn-bg: #3a2a12; --warn: #fbbf72;
-      --snow: #90cdf4; --fuel: #8fd18f; --station: #b3a6ff; --up: #ff8a80; --down: #82b1ff;
+      --snow: #90cdf4; --fuel: #8fd18f; --station: #b3a6ff; --up: #ff8a80; --down: #82b1ff; --fire: #60a5fa;
     }
   }
   * { box-sizing: border-box; }
@@ -59,6 +59,7 @@
   .flatpickr-current-month .flatpickr-monthDropdown-months, span.flatpickr-weekday,
   .flatpickr-day { color: var(--text); fill: var(--text); background: transparent; }
   .flatpickr-current-month .flatpickr-monthDropdown-months option { background: var(--panel); }
+  .flatpickr-current-month .numInputWrapper { display: none; }   /* hide the year selector */
   .flatpickr-months .flatpickr-prev-month svg, .flatpickr-months .flatpickr-next-month svg { fill: var(--text); }
   .flatpickr-day:hover, .flatpickr-day:focus { background: var(--bg); border-color: var(--border); }
   .flatpickr-day.prevMonthDay, .flatpickr-day.nextMonthDay { color: var(--muted); }
@@ -98,6 +99,11 @@
   .legend .ticks { display: flex; justify-content: space-between; color: var(--muted); }
   .legend .key { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
   .icon { font-size: 18px; line-height: 22px; text-align: center; filter: drop-shadow(0 0 2px #fff); }
+  .star { color: #1d4ed8; font-size: 22px; line-height: 22px; text-align: center;
+          text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff; }
+  .star.big-fire { font-size: 30px; line-height: 30px; }
+  #fires tr { cursor: pointer; }
+  #fires tbody tr:hover { background: var(--bg); }
   .gauge { background: var(--panel); color: var(--snow); border: 2px solid var(--snow); border-radius: 12px;
            padding: 2px 8px; font-size: 12px; font-weight: 700; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
   @media (max-width: 760px) {
@@ -160,12 +166,14 @@ const circle = L.circle([56.73, -111.38], { radius: 75000, color: "#c2410c", wei
 const layers = {
   risk: L.layerGroup().addTo(map),
   stations: L.layerGroup().addTo(map),
+  fires: L.layerGroup().addTo(map),
   snow: L.layerGroup().addTo(map),
   fuel: L.layerGroup(),
 };
 L.control.layers(null, {
   "Fire risk (per cell)": layers.risk,
   "Weather stations (CWFIS)": layers.stations,
+  "Observed large fires (NFDB) ★": layers.fires,
   "Snow cover (proxy)": layers.snow,
   "Fuel / biomass (SCANFI)": layers.fuel,
 }, { collapsed: false, position: "topright" }).addTo(map);
@@ -194,6 +202,7 @@ legend.onAdd = () => {
   d.innerHTML = `<b id="riskLegendTitle">Cell ignition probability</b><div class="bar" style="background:linear-gradient(90deg,${grad})"></div>
     <div class="ticks"><span>≤ 1e-6</span><span>1e-5</span><span>1e-4</span><span>≥ 1e-3</span></div>
     <div class="key"><svg width="14" height="14"><circle cx="7" cy="7" r="6" fill="#4a3aa8"/></svg> CWFIS weather station</div>
+    <div class="key"><span style="color:#1d4ed8;font-size:15px;line-height:14px">★</span> large fire that started (NFDB, ≥ 200 ha)</div>
     <div class="key"><span style="width:14px;height:10px;border:1.5px dashed var(--snow)"></span> ❄ snow on the ground (proxy)</div>
     <div class="key"><span style="width:14px;height:10px;background:${fuelColour(120)}"></span> 🌲 heavy fuel (biomass)</div>`;
   return d;
@@ -208,12 +217,13 @@ function syncShapes() {
 }
 // calendar for the "Date" / "Forecast issued on" field (falls back to the native date input)
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
-const fmtDay = d => d.toLocaleDateString("en-CA", { month: "short", day: "numeric", year: "numeric" });
+const fmtDay = d => d.toLocaleDateString("en-CA", { month: "short", day: "numeric" });
+const fmtIso = s => { if (!s) return "—"; const [y, m, d] = s.split("-").map(Number); return fmtDay(new Date(y, m - 1, d)); };
 function forecastWindow(issued) {          // days d+1 .. d+7 covered by the 7-day model
   return issued && mode() === "week" ? [addDays(issued, 1), addDays(issued, 7)] : null;
 }
 const picker = window.flatpickr ? flatpickr($("date"), {
-  dateFormat: "Y-m-d", altInput: true, altFormat: "D, M j, Y", disableMobile: true,
+  dateFormat: "Y-m-d", altInput: true, altFormat: "D, M j", disableMobile: true,
   defaultDate: $("date").value, locale: { firstDayOfWeek: 1 },
   onDayCreate(_, __, fp, day) {
     const w = forecastWindow(fp.selectedDates[0]);
@@ -303,6 +313,22 @@ function drawStations(stations) {
   }
 }
 
+// observed large fires (NFDB) that started in the circle during the selected period: blue stars
+const STAR_ICON = L.divIcon({ className: "star", html: "★", iconSize: [22, 22] });
+const BIG_STAR_ICON = L.divIcon({ className: "star big-fire", html: "★", iconSize: [30, 30] });
+const CAUSES = { H: "human", N: "lightning", U: "unknown", RE: "reburn", "H-PB": "prescribed" };
+const fmtHa = ha => ha >= 1000 ? `${(ha / 1000).toFixed(1)}k ha` : `${ha.toFixed(0)} ha`;
+function drawFires(fires) {
+  for (const f of fires) {
+    const name = f.firename ? `<b>${esc(f.firename)}</b><br>` : "";
+    L.marker([f.lat, f.lon], { icon: f.size_ha >= 10000 ? BIG_STAR_ICON : STAR_ICON, zIndexOffset: 1000 })
+      .bindTooltip(`${name}<b>${fmtHa(f.size_ha)}</b> large fire started ${fmtIso(f.date)} ${f.date.slice(0, 4)}<br>
+        cause ${esc(CAUSES[f.cause] || f.cause || "unknown")} · ${esc(f.src_agency || "")} · ${fmt(f.distance_km, 0)} km from the point<br>
+        ${f.lat.toFixed(3)}, ${f.lon.toFixed(3)} (NFDB)`)
+      .addTo(layers.fires);
+  }
+}
+
 // snow: outline every snow cell, plus one "snow gauge" badge at the centre of the snow area
 function drawSnow(cells, isDay) {
   const snowy = cells.filter(c => isDay ? c.snow_swe_mm > SNOW_MM : c.snow_cover_pct > 50);
@@ -358,6 +384,20 @@ function weatherTable(d) {
     <div class="hint">Usual = ${month} average of 2021–2025 (ERA5-Land, CWFIS). About ${fmt(u.fires_per_year, 1)} large fires start in this area in ${month} in an average year; typical ${month} rain ${fmt(u.precip_month_mm, 0)} mm.${a ? " Red = riskier than usual." : ""}</div>`;
 }
 
+// list of the observed large fires shown as ★ on the map
+function firesTable(d) {
+  const q = d.query, f = d.fires;
+  const period = q.forecast_days ? `in the ${q.forecast_days} days after ${fmtIso(q.date)}`
+    : q.mode === "day" ? `on ${fmtIso(q.date)}` : `in ${MONTHS[q.month - 1]}, 2021 onward`;
+  const head = `<label style="margin-top:16px">★ Observed large fires ${period}</label>`;
+  if (!f.length) return `${head}<div class="hint">No large fire (≥ 200 ha) in the NFDB started within ${q.radius_km} km ${period}.</div>`;
+  const rows = f.slice(0, 15).map(x => `<tr data-lat="${x.lat}" data-lon="${x.lon}">
+      <td>${x.date}</td><td>${fmtHa(x.size_ha)}</td><td>${esc(CAUSES[x.cause] || x.cause || "–")}</td><td>${fmt(x.distance_km, 0)}</td></tr>`).join("");
+  return `${head}<table id="fires"><thead><tr><th>start</th><th>size</th><th>cause</th><th>km</th></tr></thead>
+    <tbody>${rows}</tbody></table>
+    <div class="hint">${f.length} fire${f.length > 1 ? "s" : ""} (largest first${f.length > 15 ? ", top 15 listed" : ""}). Source: Canadian National Fire Database.</div>`;
+}
+
 function render(d) {
   Object.values(layers).forEach(l => l.clearLayers());
   const isDay = d.query.mode === "day";
@@ -365,12 +405,13 @@ function render(d) {
   $("riskLegendTitle").textContent = `Cell ignition probability (${riskPeriod})`;
   drawRisk(d.cells, isDay, riskPeriod);
   drawStations(d.stations);
+  drawFires(d.fires);
   drawSnow(d.cells, isDay);
   drawFuel(d.cells);
 
   const s = d.summary, q = d.query;
-  const when = q.forecast_days ? `in the ${q.forecast_days} days after ${q.date}`
-    : isDay ? `on ${q.date}` : `on a typical ${MONTHS[q.month - 1]} day`;
+  const when = q.forecast_days ? `in the ${q.forecast_days} days after ${fmtIso(q.date)}`
+    : isDay ? `on ${fmtIso(q.date)}` : `on a typical ${MONTHS[q.month - 1]} day`;
   const ranked = d.cells.filter(c => c.p_fire != null).slice(0, 10);
   const rows = ranked.map(c => `<tr data-lat="${c.lat}" data-lon="${c.lon}">
       <td>${c.lat.toFixed(2)}, ${c.lon.toFixed(2)}</td><td>${fmt(c.distance_km, 0)}</td>
@@ -387,11 +428,12 @@ function render(d) {
       <div class="stat"><b>${sci(s.max_p)}</b><span>max / cell</span></div>
       <div class="stat"><b>${fmt(s.mean_biomass, 0)}</b><span>t/ha biomass</span></div>
     </div>
+    ${firesTable(d)}
     ${weatherTable(d)}
     ${ranked.length ? `<label style="margin-top:16px">Highest-risk cells</label>
     <table id="cells"><thead><tr><th>cell</th><th>km</th><th>p</th><th>FWI</th><th>°C</th><th>t/ha</th></tr></thead>
     <tbody>${rows}</tbody></table>` : ""}`;
-  $("result").querySelectorAll("#cells tbody tr").forEach(tr =>
+  $("result").querySelectorAll("#cells tbody tr, #fires tbody tr").forEach(tr =>
     tr.addEventListener("click", () => map.setView([+tr.dataset.lat, +tr.dataset.lon], 10)));
 }
 
@@ -402,7 +444,7 @@ fetch("/api/info").then(r => r.json()).then(info => {
   $("radius").max = info.max_radius_km;
   $("weekOpt").hidden = !info.forecast_days.includes(7);   // 7-day model not trained yet
   const season = info.season_months.map(m => MONTHS[m - 1].slice(0, 3));
-  $("dateHint").textContent = `Weather ${info.first_date} to ${info.last_date}; station FWI until ${info.fwi_last_date}. ` +
+  $("dateHint").textContent = `Weather ${fmtIso(info.first_date)} to ${fmtIso(info.last_date)}; station FWI until ${fmtIso(info.fwi_last_date)}. ` +
     `Trained on ${season[0]}–${season[season.length - 1]}.`;
 });
 syncMode();

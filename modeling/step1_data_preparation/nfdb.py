@@ -33,7 +33,7 @@ def load_fires():
     """
     f = pd.read_csv(NFDB_CSV, low_memory=False,
                     usecols=["latitude", "longitude", "year", "month", "day", "size_ha",
-                             "cause", "prescribed"])
+                             "cause", "prescribed", "firename", "src_agency"])
     f = f.rename(columns={"latitude": "lat", "longitude": "lon"})
     f = f[f["prescribed"].ne("PB")].drop(columns="prescribed")
     f = f.dropna(subset=["lat", "lon", "year"])
