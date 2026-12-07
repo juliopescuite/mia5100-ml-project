@@ -274,6 +274,51 @@ same fire are correlated. `score-grid` and `predict-areas` still use the daily m
   **fuel/biomass** (green shading plus 🌲 icons on the heaviest-fuel cells).
 * API: `/api/info`, `/api/predict?lat&lon&radius_km&date=YYYY-MM-DD[&days=1|7]` or `…&month=1-12`.
 
+### Screenshots
+
+Captured from the live map (`python -m webapp.server`). Files are in
+[`docs/screenshots/`](docs/screenshots/).
+
+#### Forecast for a specific day (daily model)
+
+| Lytton, BC, 2021-06-30 (heat dome), 100 km | Kelowna, BC, 2023-08-17, 100 km |
+|---|---|
+| ![Day forecast, Lytton 2021-06-30](docs/screenshots/01_day_lytton_2021-06-30.png) | ![Day forecast, Kelowna 2023-08-17](docs/screenshots/02_day_kelowna_2023-08-17.png) |
+| 30.6% chance of a new large fire that day; two fires (83.7k ha and 7.5k ha) did start. Snow outlines and the ❄ gauge mark the snowy peaks. | 7.9% for the day; the 733 ha fire that started 5 km from the point is shown as a ★. The table compares the day's weather with a usual August. |
+
+#### Next 7 days (7-day model)
+
+| Kelowna, BC, issued 2023-08-15, 100 km | Yellowknife, NT, issued 2023-08-10, 200 km |
+|---|---|
+| ![7-day forecast, Kelowna 2023-08-15](docs/screenshots/03_week_kelowna_2023-08-15.png) | ![7-day forecast, Yellowknife 2023-08-10](docs/screenshots/04_week_yellowknife_2023-08-10.png) |
+| 31.6% for Aug 16–22; three large fires (373 ha to 2.0k ha) started in that window. The calendar and hint show the 7 days covered. | 48.0% for Aug 11–17 over a 200 km radius; no large fire started, which shows a false alarm. |
+
+#### A typical month (mean of daily probabilities, 2021–2025)
+
+| Chibougamau, QC, June, 200 km | Fort Nelson, BC, May, 200 km |
+|---|---|
+| ![Monthly forecast, Chibougamau June](docs/screenshots/05_month_chibougamau_june.png) | ![Monthly forecast, Fort Nelson May](docs/screenshots/06_month_fort_nelson_may.png) |
+| 16.3% on a typical June day; the ★ are the June fires of 2021 onward (the 2023 Quebec fires). | 7.1% on a typical May day; snow still covers the Rockies to the west (hatched cells, ❄ 20%). |
+
+#### Observed large fires (NFDB ★ layer)
+
+Risk and snow layers turned off; large stars are fires ≥ 10,000 ha, and the tooltip gives name,
+size, start date, cause and distance.
+
+| Chibougamau, QC, June | Fort Nelson, BC, May |
+|---|---|
+| ![Large fires near Chibougamau](docs/screenshots/07_large_fires_chibougamau_june.png) | ![Large fires near Fort Nelson](docs/screenshots/08_large_fires_fort_nelson_may.png) |
+| 143.8k ha lightning fire that started on 2023-06-02, 193 km from the point. | 2023 Donnie Creek fire: 619.1k ha, started 2023-05-12, the largest recorded wildfire in BC. |
+
+#### Forest fuel (SCANFI biomass layer)
+
+Green shading by above-ground biomass (t/ha); 🌲 marks the heaviest-fuel cells.
+
+| La Ronge, SK, 150 km | Prince George, BC, 150 km |
+|---|---|
+| ![Fuel layer near La Ronge](docs/screenshots/09_fuel_la_ronge.png) | ![Fuel layer near Prince George](docs/screenshots/10_fuel_prince_george.png) |
+| Light boreal fuel (mean 22 t/ha), mostly on the Canadian Shield. | Heavy fuel (mean 120 t/ha); the tooltip shows a cell with 207 t/ha and 95% forest cover. |
+
 ## Limitations and next steps
 
 * **FWI ends 2025-08-31.** Later dates rely on weather and fuel only (the page warns about it).
